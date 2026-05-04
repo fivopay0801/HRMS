@@ -123,6 +123,7 @@ const Dashboard = () => {
   const [chartPeriod, setChartPeriod] = useState('thisWeek');
   const [todayRecords, setTodayRecords] = useState([]);
   const [leaves, setLeaves] = useState([]);
+  const [applicants, setApplicants] = useState([]);
   const user = authStorage.getUser();
 
   // Generate next 7 days starting from today (cycling through the week)
@@ -204,7 +205,7 @@ const Dashboard = () => {
     }
     setError('');
     try {
-      const [statsRes, noticesRes, holidayRes, employeesRes, leavesRes, calendarRes, attendanceRes] = await Promise.all([
+      const [statsRes, noticesRes, holidayRes, employeesRes, leavesRes, calendarRes, attendanceRes, applicantsRes] = await Promise.all([
         restService.dashboard.stats(),
         restService.dashboard.notices(),
         restService.dashboard.upcomingHolidays(),
@@ -212,6 +213,7 @@ const Dashboard = () => {
         restService.leaves.list({ page: 1, limit: 200 }),
         restService.calendar.events(),
         restService.attendance.today(),
+        restService.applicants.list(),
       ]);
       setAnnouncements(toArray(noticesRes));
       setHolidays(toArray(holidayRes));
@@ -228,6 +230,12 @@ const Dashboard = () => {
           ? leavesRes
           : [];
       setLeaves(leaveList);
+      const applicantList = Array.isArray(applicantsRes?.data)
+        ? applicantsRes.data
+        : Array.isArray(applicantsRes)
+          ? applicantsRes
+          : [];
+      setApplicants(applicantList.slice(0, 5)); // Show only first 5 applicants
       const rawCalendarEvents = Array.isArray(calendarRes?.data)
         ? calendarRes.data
         : Array.isArray(calendarRes)
@@ -1455,6 +1463,47 @@ const Dashboard = () => {
                     <p style={styles.schedulePriority('#64748b')}>• Upcoming</p>
                     <h4 style={styles.scheduleItemTitle}>No calendar events yet</h4>
                     <p style={styles.scheduleItemDesc}>When HR adds events on the Calendar page, they will appear here.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Job Applicants */}
+            <div style={styles.scheduleCard}>
+              <div style={styles.scheduleHeader}>
+                <h3 style={styles.scheduleTitle}>
+                  <span style={{ fontSize: '1.25rem' }}>🧾</span>
+                  Job Applicants
+                </h3>
+                <button
+                  style={styles.seeAllBtn}
+                  onClick={() => window.location.href = '/job-applicants'}
+                >
+                  View all →
+                </button>
+              </div>
+              <div style={styles.scheduleList}>
+                {applicants.length > 0 ? (
+                  applicants.map((applicant) => (
+                    <div key={applicant.id} style={styles.scheduleItem('#3b82f6')}>
+                      <p style={styles.schedulePriority('#3b82f6')}>• {applicant.status || 'Applied'}</p>
+                      <h4 style={styles.scheduleItemTitle}>{applicant.name}</h4>
+                      <p style={styles.scheduleItemDesc}>{applicant.role || 'No role specified'}</p>
+                      <div style={styles.scheduleItemMeta}>
+                        <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>
+                          {applicant.email}
+                        </span>
+                        <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>
+                          {applicant.experience || '0'} exp
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div style={styles.scheduleItem('#cbd5e1')}>
+                    <p style={styles.schedulePriority('#64748b')}>• No Applicants</p>
+                    <h4 style={styles.scheduleItemTitle}>No job applicants yet</h4>
+                    <p style={styles.scheduleItemDesc}>Add applicants from the Job Applicants page.</p>
                   </div>
                 )}
               </div>

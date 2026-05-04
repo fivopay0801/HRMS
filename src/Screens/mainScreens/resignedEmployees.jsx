@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Layout from '../../Components/Layout';
 import { restService } from '../../services/restService';
 import { authStorage } from '../../lib/authStorage';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 const ResignedEmployees = () => {
   const [employees, setEmployees] = useState([]);
@@ -105,6 +107,59 @@ const ResignedEmployees = () => {
       console.error('Error downloading exit letter:', err);
       alert('Failed to download exit letter');
     }
+  };
+
+  // Export to PDF
+  const exportToPDF = () => {
+    const doc = new jsPDF();
+    
+    // Add title
+    doc.setFontSize(18);
+    doc.text('Resigned Employees Report', 14, 22);
+    
+    // Add date
+    doc.setFontSize(10);
+    doc.text(`Generated on: ${new Date().toLocaleDateString()}`, 14, 30);
+    
+    // Add statistics
+    doc.setFontSize(12);
+    doc.text(`Total Resigned: ${stats.total}`, 14, 40);
+    doc.text(`This Month: ${stats.thisMonth}`, 14, 48);
+    doc.text(`Voluntary: ${stats.voluntary}`, 14, 56);
+    doc.text(`Terminated: ${stats.terminated}`, 14, 64);
+    
+    // Prepare table data
+    const tableData = filteredEmployees.map((emp) => [
+      emp.name || '-',
+      emp.employeeId || '-',
+      emp.department || '-',
+      typeConfig[emp.resignationType]?.label || emp.resignationType || '-',
+      formatDate(emp.lastWorkingDay),
+      calculateNoticeRemaining(emp.lastWorkingDay),
+      statusConfig[emp.status]?.label || emp.status || '-',
+    ]);
+    
+    // Add table
+    autoTable(doc, {
+      startY: 75,
+      head: [['Name', 'Employee ID', 'Department', 'Type', 'Last Working Day', 'Notice Period', 'Status']],
+      body: tableData,
+      theme: 'grid',
+      headStyles: { fillColor: [139, 92, 246] },
+      styles: { fontSize: 8 },
+      columnStyles: {
+        0: { cellWidth: 35 },
+        1: { cellWidth: 25 },
+        2: { cellWidth: 30 },
+        3: { cellWidth: 25 },
+        4: { cellWidth: 30 },
+        5: { cellWidth: 25 },
+        6: { cellWidth: 25 },
+      },
+    });
+    
+    // Save PDF
+    doc.save(`resigned-employees-report-${new Date().toISOString().split('T')[0]}.pdf`);
   };
 
   // Format date
@@ -467,7 +522,7 @@ const ResignedEmployees = () => {
             <h1 style={styles.headerTitle}>Resigned Employees</h1>
             <p style={styles.headerSubtitle}>Track and manage employee exits</p>
           </div>
-          <button style={styles.exportButton}>📥 Export Report</button>
+          <button style={styles.exportButton} onClick={exportToPDF}>📥 Export Report</button>
         </div>
 
         {/* Stats Cards */}

@@ -15,6 +15,23 @@ const JobApplicants = () => {
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [interviewForm, setInterviewForm] = useState({ date: '', time: '', interviewer: '', notes: '' });
   const [actionLoading, setActionLoading] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [addForm, setAddForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    role: '',
+    education: '',
+    experience: '',
+    skills: [],
+    resume: null,
+    hasReferral: false,
+    referrerName: '',
+    referrerEmployeeId: '',
+    referralCode: '',
+    referrerContact: '',
+  });
+  const [formErrors, setFormErrors] = useState({});
 
   const user = authStorage.getUser();
 
@@ -124,6 +141,98 @@ const JobApplicants = () => {
     } finally {
       setActionLoading(false);
     }
+  };
+
+  // Validate add applicant form
+  const validateAddForm = () => {
+    const errors = {};
+    
+    if (!addForm.name.trim()) errors.name = 'Name is required';
+    if (!addForm.email.trim()) errors.email = 'Email is required';
+    else if (!/\S+@\S+\.\S+/.test(addForm.email)) errors.email = 'Invalid email format';
+    if (!addForm.phone.trim()) errors.phone = 'Phone is required';
+    if (!addForm.role.trim()) errors.role = 'Role is required';
+    if (!addForm.education.trim()) errors.education = 'Education is required';
+    if (!addForm.experience.trim()) errors.experience = 'Experience is required';
+    if (!addForm.resume) errors.resume = 'Resume is required';
+    
+    if (addForm.hasReferral) {
+      if (!addForm.referrerName.trim()) errors.referrerName = 'Referrer name is required';
+      if (!addForm.referrerEmployeeId.trim()) errors.referrerEmployeeId = 'Employee ID is required';
+    }
+    
+    setFormErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  // Handle add applicant submit
+  const handleAddApplicant = async () => {
+    if (!validateAddForm()) return;
+    
+    setActionLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append('name', addForm.name);
+      formData.append('email', addForm.email);
+      formData.append('phone', addForm.phone);
+      formData.append('role', addForm.role);
+      formData.append('education', addForm.education);
+      formData.append('experience', addForm.experience);
+      formData.append('skills', addForm.skills.join(','));
+      if (addForm.resume) formData.append('resume', addForm.resume);
+      formData.append('hasReferral', addForm.hasReferral);
+      if (addForm.hasReferral) {
+        formData.append('referrerName', addForm.referrerName);
+        formData.append('referrerEmployeeId', addForm.referrerEmployeeId);
+        if (addForm.referralCode) formData.append('referralCode', addForm.referralCode);
+        if (addForm.referrerContact) formData.append('referrerContact', addForm.referrerContact);
+      }
+      
+      await restService.applicants.create(formData);
+      await loadApplicants();
+      setShowAddModal(false);
+      setAddForm({
+        name: '',
+        email: '',
+        phone: '',
+        role: '',
+        education: '',
+        experience: '',
+        skills: '',
+        resume: null,
+        hasReferral: false,
+        referrerName: '',
+        referrerEmployeeId: '',
+        referralCode: '',
+        referrerContact: '',
+      });
+      setFormErrors({});
+    } catch (err) {
+      console.error('Error adding applicant:', err);
+      alert('Failed to add applicant');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Reset add form
+  const resetAddForm = () => {
+    setAddForm({
+      name: '',
+      email: '',
+      phone: '',
+      role: '',
+      education: '',
+      experience: '',
+      skills: '',
+      resume: null,
+      hasReferral: false,
+      referrerName: '',
+      referrerEmployeeId: '',
+      referralCode: '',
+      referrerContact: '',
+    });
+    setFormErrors({});
   };
 
   // View applicant details
@@ -464,6 +573,83 @@ const JobApplicants = () => {
       fontWeight: '600',
       cursor: 'pointer',
     },
+    sectionTitle: {
+      fontSize: '1rem',
+      fontWeight: '600',
+      color: '#1f2937',
+      marginBottom: '1rem',
+      paddingBottom: '0.5rem',
+      borderBottom: '2px solid #f3f4f6',
+    },
+    radioGroup: {
+      display: 'flex',
+      gap: '1.5rem',
+      marginBottom: '1rem',
+    },
+    radioLabel: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '0.5rem',
+      fontSize: '0.875rem',
+      color: '#374151',
+      cursor: 'pointer',
+    },
+    radioInput: {
+      cursor: 'pointer',
+    },
+    helperText: {
+      fontSize: '0.75rem',
+      color: '#6b7280',
+      marginTop: '0.25rem',
+      fontStyle: 'italic',
+    },
+    errorText: {
+      fontSize: '0.75rem',
+      color: '#ef4444',
+      marginTop: '0.25rem',
+    },
+    fileInput: {
+      width: '100%',
+      padding: '0.5rem',
+      border: '1px dashed #e5e7eb',
+      borderRadius: '8px',
+      fontSize: '0.875rem',
+      cursor: 'pointer',
+    },
+    largeModalContent: {
+      background: '#ffffff',
+      borderRadius: '16px',
+      width: '90%',
+      maxWidth: '800px',
+      maxHeight: '90vh',
+      overflow: 'auto',
+    },
+    selectedSkills: {
+      display: 'flex',
+      flexWrap: 'wrap',
+      gap: '0.5rem',
+      marginTop: '0.5rem',
+      minHeight: '32px',
+    },
+    skillTag: {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '0.25rem',
+      padding: '0.25rem 0.5rem',
+      background: '#8b5cf6',
+      color: '#ffffff',
+      borderRadius: '4px',
+      fontSize: '0.875rem',
+    },
+    skillRemove: {
+      background: 'none',
+      border: 'none',
+      color: '#ffffff',
+      fontSize: '1rem',
+      cursor: 'pointer',
+      padding: '0',
+      lineHeight: '1',
+    },
   };
 
   return (
@@ -475,7 +661,7 @@ const JobApplicants = () => {
             <h1 style={styles.headerTitle}>Job Applicants</h1>
             <p style={styles.headerSubtitle}>Manage candidates through the hiring pipeline</p>
           </div>
-          <button style={styles.addButton}>+ Add Applicant</button>
+          <button style={styles.addButton} onClick={() => setShowAddModal(true)}>+ Add Applicant</button>
         </div>
 
         {/* Stats Cards */}
@@ -803,6 +989,283 @@ const JobApplicants = () => {
                   disabled={actionLoading}
                 >
                   {actionLoading ? 'Scheduling...' : 'Schedule Interview'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Add Applicant Modal */}
+        {showAddModal && (
+          <div style={styles.modalOverlay} onClick={() => { setShowAddModal(false); resetAddForm(); }}>
+            <div style={styles.largeModalContent} onClick={(e) => e.stopPropagation()}>
+              <div style={styles.modalHeader}>
+                <h2 style={styles.modalTitle}>Add New Applicant</h2>
+                <button style={styles.modalCloseBtn} onClick={() => { setShowAddModal(false); resetAddForm(); }}>
+                  ×
+                </button>
+              </div>
+              <div style={styles.modalBody}>
+                {/* Basic Details Section */}
+                <div style={styles.sectionTitle}>Basic Details</div>
+                <div style={styles.detailGrid}>
+                  <div style={styles.formGroup}>
+                    <label style={styles.formLabel}>Full Name *</label>
+                    <input
+                      type="text"
+                      style={styles.formInput}
+                      placeholder="Enter full name"
+                      value={addForm.name}
+                      onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
+                    />
+                    {formErrors.name && <div style={styles.errorText}>{formErrors.name}</div>}
+                  </div>
+                  <div style={styles.formGroup}>
+                    <label style={styles.formLabel}>Email *</label>
+                    <input
+                      type="email"
+                      style={styles.formInput}
+                      placeholder="Enter email address"
+                      value={addForm.email}
+                      onChange={(e) => setAddForm({ ...addForm, email: e.target.value })}
+                    />
+                    {formErrors.email && <div style={styles.errorText}>{formErrors.email}</div>}
+                  </div>
+                  <div style={styles.formGroup}>
+                    <label style={styles.formLabel}>Phone *</label>
+                    <input
+                      type="tel"
+                      style={styles.formInput}
+                      placeholder="Enter phone number"
+                      value={addForm.phone}
+                      onChange={(e) => setAddForm({ ...addForm, phone: e.target.value })}
+                    />
+                    {formErrors.phone && <div style={styles.errorText}>{formErrors.phone}</div>}
+                  </div>
+                  <div style={styles.formGroup}>
+                    <label style={styles.formLabel}>Applied Role *</label>
+                    <input
+                      type="text"
+                      style={styles.formInput}
+                      placeholder="Enter role applied for"
+                      value={addForm.role}
+                      onChange={(e) => setAddForm({ ...addForm, role: e.target.value })}
+                    />
+                    {formErrors.role && <div style={styles.errorText}>{formErrors.role}</div>}
+                  </div>
+                </div>
+
+                {/* Education Section */}
+                <div style={styles.sectionTitle}>Education</div>
+                <div style={styles.formGroup}>
+                  <label style={styles.formLabel}>Highest Qualification *</label>
+                  <select
+                    style={styles.formInput}
+                    value={addForm.education}
+                    onChange={(e) => setAddForm({ ...addForm, education: e.target.value })}
+                  >
+                    <option value="">Select qualification</option>
+                    <option value="10th">10th / SSC</option>
+                    <option value="12th">12th / HSC</option>
+                    <option value="Diploma">Diploma</option>
+                    <option value="BCA">BCA</option>
+                    <option value="BSc">B.Sc</option>
+                    <option value="BCom">B.Com</option>
+                    <option value="BA">B.A</option>
+                    <option value="BTech">B.Tech / B.E</option>
+                    <option value="BBA">BBA</option>
+                    <option value="MCA">MCA</option>
+                    <option value="MSc">M.Sc</option>
+                    <option value="MCom">M.Com</option>
+                    <option value="MA">M.A</option>
+                    <option value="MTech">M.Tech / M.E</option>
+                    <option value="MBA">MBA</option>
+                    <option value="PhD">PhD</option>
+                    <option value="Other">Other</option>
+                  </select>
+                  {formErrors.education && <div style={styles.errorText}>{formErrors.education}</div>}
+                </div>
+
+                {/* Experience Section */}
+                <div style={styles.sectionTitle}>Experience</div>
+                <div style={styles.formGroup}>
+                  <label style={styles.formLabel}>Years of Experience *</label>
+                  <input
+                    type="text"
+                    style={styles.formInput}
+                    placeholder="e.g., 2 years, 3.5 years"
+                    value={addForm.experience}
+                    onChange={(e) => setAddForm({ ...addForm, experience: e.target.value })}
+                  />
+                  {formErrors.experience && <div style={styles.errorText}>{formErrors.experience}</div>}
+                </div>
+
+                {/* Skills Section */}
+                <div style={styles.sectionTitle}>Skills</div>
+                <div style={styles.formGroup}>
+                  <label style={styles.formLabel}>Technical Skills</label>
+                  <select
+                    style={styles.formInput}
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value && !addForm.skills.includes(e.target.value)) {
+                        setAddForm({ ...addForm, skills: [...addForm.skills, e.target.value] });
+                      }
+                    }}
+                  >
+                    <option value="">Select skills to add</option>
+                    <option value="JavaScript">JavaScript</option>
+                    <option value="TypeScript">TypeScript</option>
+                    <option value="React">React</option>
+                    <option value="Angular">Angular</option>
+                    <option value="Vue.js">Vue.js</option>
+                    <option value="Node.js">Node.js</option>
+                    <option value="Express">Express</option>
+                    <option value="Python">Python</option>
+                    <option value="Django">Django</option>
+                    <option value="Flask">Flask</option>
+                    <option value="Java">Java</option>
+                    <option value="Spring Boot">Spring Boot</option>
+                    <option value="C#">C#</option>
+                    <option value=".NET">.NET</option>
+                    <option value="PHP">PHP</option>
+                    <option value="Laravel">Laravel</option>
+                    <option value="SQL">SQL</option>
+                    <option value="MongoDB">MongoDB</option>
+                    <option value="PostgreSQL">PostgreSQL</option>
+                    <option value="MySQL">MySQL</option>
+                    <option value="AWS">AWS</option>
+                    <option value="Azure">Azure</option>
+                    <option value="Docker">Docker</option>
+                    <option value="Kubernetes">Kubernetes</option>
+                    <option value="Git">Git</option>
+                    <option value="CI/CD">CI/CD</option>
+                  </select>
+                  <div style={styles.selectedSkills}>
+                    {addForm.skills.map((skill, index) => (
+                      <span key={index} style={styles.skillTag}>
+                        {skill}
+                        <button
+                          type="button"
+                          style={styles.skillRemove}
+                          onClick={() => {
+                            const newSkills = addForm.skills.filter((_, i) => i !== index);
+                            setAddForm({ ...addForm, skills: newSkills });
+                          }}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <div style={styles.helperText}>Select skills from dropdown above</div>
+                </div>
+
+                {/* Resume Upload Section */}
+                <div style={styles.sectionTitle}>Resume</div>
+                <div style={styles.formGroup}>
+                  <label style={styles.formLabel}>Upload Resume *</label>
+                  <input
+                    type="file"
+                    style={styles.fileInput}
+                    accept=".pdf,.doc,.docx"
+                    onChange={(e) => setAddForm({ ...addForm, resume: e.target.files[0] })}
+                  />
+                  {formErrors.resume && <div style={styles.errorText}>{formErrors.resume}</div>}
+                  <div style={styles.helperText}>Accepted formats: PDF, DOC, DOCX</div>
+                </div>
+
+                {/* Referral Section */}
+                <div style={styles.sectionTitle}>Referral Information</div>
+                <div style={styles.formGroup}>
+                  <label style={styles.formLabel}>Has someone referred you?</label>
+                  <div style={styles.radioGroup}>
+                    <label style={styles.radioLabel}>
+                      <input
+                        type="radio"
+                        style={styles.radioInput}
+                        name="hasReferral"
+                        checked={addForm.hasReferral === true}
+                        onChange={() => setAddForm({ ...addForm, hasReferral: true })}
+                      />
+                      Yes
+                    </label>
+                    <label style={styles.radioLabel}>
+                      <input
+                        type="radio"
+                        style={styles.radioInput}
+                        name="hasReferral"
+                        checked={addForm.hasReferral === false}
+                        onChange={() => setAddForm({ ...addForm, hasReferral: false })}
+                      />
+                      No
+                    </label>
+                  </div>
+                  <div style={styles.helperText}>Enter details if you were referred by an employee</div>
+                </div>
+
+                {addForm.hasReferral && (
+                  <div style={{ backgroundColor: '#f9fafb', padding: '1rem', borderRadius: '8px', marginBottom: '1rem' }}>
+                    <div style={styles.detailGrid}>
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Referrer Name *</label>
+                        <input
+                          type="text"
+                          style={styles.formInput}
+                          placeholder="Enter referrer's name"
+                          value={addForm.referrerName}
+                          onChange={(e) => setAddForm({ ...addForm, referrerName: e.target.value })}
+                        />
+                        {formErrors.referrerName && <div style={styles.errorText}>{formErrors.referrerName}</div>}
+                      </div>
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Referrer Employee ID *</label>
+                        <input
+                          type="text"
+                          style={styles.formInput}
+                          placeholder="Enter employee ID"
+                          value={addForm.referrerEmployeeId}
+                          onChange={(e) => setAddForm({ ...addForm, referrerEmployeeId: e.target.value })}
+                        />
+                        {formErrors.referrerEmployeeId && <div style={styles.errorText}>{formErrors.referrerEmployeeId}</div>}
+                      </div>
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Referral Code / Reference Number</label>
+                        <input
+                          type="text"
+                          style={styles.formInput}
+                          placeholder="Enter referral code (optional)"
+                          value={addForm.referralCode}
+                          onChange={(e) => setAddForm({ ...addForm, referralCode: e.target.value })}
+                        />
+                      </div>
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Referrer Contact Number (Optional)</label>
+                        <input
+                          type="tel"
+                          style={styles.formInput}
+                          placeholder="Enter contact number"
+                          value={addForm.referrerContact}
+                          onChange={(e) => setAddForm({ ...addForm, referrerContact: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div style={styles.modalFooter}>
+                <button 
+                  style={styles.cancelBtn} 
+                  onClick={() => { setShowAddModal(false); resetAddForm(); }}
+                >
+                  Cancel
+                </button>
+                <button
+                  style={styles.submitBtn}
+                  onClick={handleAddApplicant}
+                  disabled={actionLoading}
+                >
+                  {actionLoading ? 'Submitting...' : 'Submit Application'}
                 </button>
               </div>
             </div>
