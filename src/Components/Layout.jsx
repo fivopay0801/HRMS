@@ -16,6 +16,8 @@ const Layout = ({ children }) => {
       transition: 'margin-left 0.3s ease',
       minHeight: '100vh',
       position: 'relative',
+      minWidth: 0,
+      overflowX: 'hidden',
     },
     mobileMenuBtn: {
       position: 'fixed',

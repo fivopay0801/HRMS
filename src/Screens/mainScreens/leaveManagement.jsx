@@ -1,600 +1,321 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Layout from '../../Components/Layout';
+import { restService } from '../../services/restService';
 
 const LeaveManagement = () => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [records, setRecords] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
 
-  const employees = [
-    { id: 1, name: 'Floyd Miles', email: 'floydmiles@pagedone.io', department: 'Design', leaveType: 'Personal Leave', startDate: 'Jun. 24, 2024', endDate: 'Jun. 27, 2024', status: 'pending', avatar: 'FM' },
-    { id: 2, name: 'Savannah Nguyen', email: 'savannahng@pagedone.io', department: 'Research', leaveType: 'Sick Leave', startDate: 'Feb. 22, 2024', endDate: 'Feb. 23, 2024', status: 'pending', avatar: 'SN' },
-    { id: 3, name: 'Cameron Williamson', email: 'cameron@pagedone.io', department: 'Development', leaveType: 'Sick Leave', startDate: 'Oct. 12, 2024', endDate: 'Oct. 16, 2024', status: 'pending', avatar: 'CW' },
-    { id: 4, name: 'Darrell Steward', email: 'darrellstew@pagedone.io', department: 'AI & ML', leaveType: 'Casual Leave', startDate: 'Jul. 08, 2024', endDate: 'Jul. 14, 2024', status: 'pending', avatar: 'DS' },
-    { id: 5, name: 'Biren Singh', email: 'birensingh@pagedone.io', department: 'AI & ML', leaveType: 'Casual Leave', startDate: 'Jul. 02, 2024', endDate: 'Jul. 04, 2024', status: 'pending', avatar: 'BS' },
-    { id: 6, name: 'Stive Bran', email: 'Stivebran@pagedone.io', department: 'Design', leaveType: 'Personal Leave', startDate: 'Jul. 10, 2024', endDate: 'Jul. 12, 2024', status: 'pending', avatar: 'LB' },
-  ];
+  const isUuidLike = (value) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ''));
 
-  const chartData = [
-    { month: 'Jan', employee: 25, intern: 15 },
-    { month: 'Feb', employee: 28, intern: 18 },
-    { month: 'Mar', employee: 32, intern: 22 },
-    { month: 'Apr', employee: 35, intern: 25 },
-    { month: 'May', employee: 40, intern: 30 },
-    { month: 'Jun', employee: 45, intern: 35 },
-    { month: 'Jul', employee: 55, intern: 42 },
-    { month: 'Aug', employee: 70, intern: 50 },
-    { month: 'Sep', employee: 75, intern: 55 },
-    { month: 'Oct', employee: 65, intern: 48 },
-    { month: 'Nov', employee: 55, intern: 40 },
-    { month: 'Dec', employee: 45, intern: 32 },
-  ];
-
-  const leaveTrackerData = [
-    { month: 'Jan', paid: 15, sick: 8, casual: 5 },
-    { month: 'Feb', paid: 18, sick: 10, casual: 6 },
-    { month: 'Mar', paid: 20, sick: 12, casual: 8 },
-    { month: 'Apr', paid: 35, sick: 15, casual: 10 },
-    { month: 'May', paid: 25, sick: 12, casual: 8 },
-    { month: 'Jun', paid: 22, sick: 10, casual: 7 },
-    { month: 'Jul', paid: 28, sick: 14, casual: 9 },
-  ];
-
-  const getAvatarColor = (name) => {
-    const colors = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899'];
-    return colors[name.charCodeAt(0) % colors.length];
+  const loadLeaves = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await restService.leaves.list({ page: 1, limit: 100 });
+      const rawList = Array.isArray(response?.data) ? response.data : Array.isArray(response) ? response : [];
+      const employeeLeaves = rawList.filter((leave) => String(leave.user?.role || '').toLowerCase() === 'employee');
+      setRecords(employeeLeaves);
+    } catch (_err) {
+      setError('Unable to load leave requests. Make sure you are logged in with HR or Admin credentials.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const generateLinePath = (data, key, maxValue, width, height) => {
-    const points = data.map((d, i) => {
-      const x = (i / (data.length - 1)) * width;
-      const y = height - (d[key] / maxValue) * height;
-      return `${x},${y}`;
-    });
-    return `M${points.join(' L')}`;
+  useEffect(() => {
+    loadLeaves();
+  }, []);
+
+  const updateStatus = async (id, status) => {
+    if (!isUuidLike(id)) {
+      setError('Invalid Leave ID.');
+      return;
+    }
+
+    setActionLoading(true);
+    setError('');
+    try {
+      await restService.leaves.updateStatus(id, { status });
+      setRecords((prev) => prev.map((record) => (record.id === id ? { ...record, status } : record)));
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Unable to update leave status.');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
-  const generateAreaPath = (data, key, maxValue, width, height) => {
-    const points = data.map((d, i) => {
-      const x = (i / (data.length - 1)) * width;
-      const y = height - (d[key] / maxValue) * height;
-      return `${x},${y}`;
-    });
-    return `M0,${height} L${points.join(' L')} L${width},${height} Z`;
-  };
+  const normalizedRows = records.map((row, index) => {
+    const userObj = row.user || {};
+    const fullName = `${userObj.firstName || ''} ${userObj.lastName || ''}`.trim() || 'Staff Member';
 
-  const filteredEmployees = employees.filter(emp =>
-    emp.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    emp.leaveType.toLowerCase().includes(searchQuery.toLowerCase())
+    return {
+      id: row.id || index,
+      name: fullName,
+      email: userObj.email || '-',
+      leaveType: row.leaveType || '-',
+      startDate: row.startDate || '-',
+      endDate: row.endDate || '-',
+      reason: row.reason || '-',
+      status: String(row.status || 'pending').toLowerCase(),
+    };
+  });
+
+  const filteredRows = useMemo(
+    () =>
+      normalizedRows.filter(
+        (row) =>
+          row.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          row.leaveType.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          row.status.toLowerCase().includes(searchQuery.toLowerCase())
+      ),
+    [normalizedRows, searchQuery]
   );
 
-  const styles = {
-    container: {
-      padding: '1.5rem',
-      background: '#f8fafc',
-      minHeight: '100vh',
-    },
-    header: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: '1.5rem',
-      flexWrap: 'wrap',
-      gap: '1rem',
-    },
-    welcomeSection: {
-      display: 'flex',
-      flexDirection: 'column',
-    },
-    welcomeText: {
-      fontSize: '1.5rem',
-      fontWeight: '600',
-      color: '#1f2937',
-      margin: 0,
-    },
-    welcomeName: {
-      color: '#8b5cf6',
-    },
-    breadcrumb: {
-      fontSize: '0.875rem',
-      color: '#9ca3af',
-      margin: '0.25rem 0 0 0',
-      display: 'flex',
-      gap: '0.5rem',
-    },
-    breadcrumbActive: {
-      color: '#8b5cf6',
-    },
-    headerActions: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.75rem',
-    },
-    iconButton: {
-      width: '40px',
-      height: '40px',
-      borderRadius: '10px',
-      border: '1px solid #e5e7eb',
-      background: '#ffffff',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      cursor: 'pointer',
-      fontSize: '1rem',
-    },
-    attendanceBtn: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      padding: '0.625rem 1rem',
-      background: '#ffffff',
-      border: '1px solid #e5e7eb',
-      borderRadius: '10px',
-      cursor: 'pointer',
-      fontSize: '0.875rem',
-      fontWeight: '500',
-      color: '#1f2937',
-    },
-    addEmployeeBtn: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      padding: '0.625rem 1.25rem',
-      background: '#8b5cf6',
-      border: 'none',
-      borderRadius: '10px',
-      cursor: 'pointer',
-      fontSize: '0.875rem',
-      fontWeight: '600',
-      color: '#ffffff',
-    },
-    chartsRow: {
-      display: 'grid',
-      gridTemplateColumns: '1fr 320px',
-      gap: '1.5rem',
-      marginBottom: '1.5rem',
-    },
-    chartCard: {
-      background: '#ffffff',
-      borderRadius: '16px',
-      padding: '1.5rem',
-      border: '1px solid #f3f4f6',
-    },
-    chartHeader: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: '1.5rem',
-    },
-    chartTitle: {
-      fontSize: '1rem',
-      fontWeight: '600',
-      color: '#1f2937',
-      margin: 0,
-    },
-    chartLegend: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '1rem',
-    },
-    legendItem: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      fontSize: '0.8rem',
-      color: '#6b7280',
-    },
-    legendDot: (color) => ({
-      width: '8px',
-      height: '8px',
-      borderRadius: '50%',
-      background: color,
-    }),
-    trackerCard: {
-      background: '#ffffff',
-      borderRadius: '16px',
-      padding: '1.5rem',
-      border: '1px solid #f3f4f6',
-    },
-    trackerHeader: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: '1.5rem',
-    },
-    trackerTitle: {
-      fontSize: '1rem',
-      fontWeight: '600',
-      color: '#1f2937',
-      margin: 0,
-    },
-    todayBtn: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      padding: '0.375rem 0.75rem',
-      background: '#f3f4f6',
-      border: 'none',
-      borderRadius: '8px',
-      fontSize: '0.8rem',
-      color: '#6b7280',
-      cursor: 'pointer',
-    },
-    barChartContainer: {
-      display: 'flex',
-      alignItems: 'flex-end',
-      justifyContent: 'space-between',
-      height: '150px',
-      gap: '0.5rem',
-      marginBottom: '0.75rem',
-    },
-    stackedBar: {
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      gap: '0.5rem',
-      flex: 1,
-    },
-    barStack: {
-      display: 'flex',
-      flexDirection: 'column-reverse',
-      width: '28px',
-      borderRadius: '4px',
-      overflow: 'hidden',
-    },
-    barSegment: (height, color) => ({
-      height: `${height}px`,
-      background: color,
-    }),
-    barLabel: {
-      fontSize: '0.7rem',
-      color: '#9ca3af',
-    },
-    barTooltip: {
-      position: 'absolute',
-      top: '-35px',
-      left: '50%',
-      transform: 'translateX(-50%)',
-      background: '#1f2937',
-      color: '#ffffff',
-      padding: '0.25rem 0.5rem',
-      borderRadius: '4px',
-      fontSize: '0.75rem',
-      whiteSpace: 'nowrap',
-    },
-    legendRow: {
-      display: 'flex',
-      justifyContent: 'center',
-      gap: '1.5rem',
-      marginTop: '1rem',
-    },
-    tableCard: {
-      background: '#ffffff',
-      borderRadius: '16px',
-      padding: '1.5rem',
-      border: '1px solid #f3f4f6',
-    },
-    tableHeader: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: '1rem',
-    },
-    tableTitle: {
-      fontSize: '1rem',
-      fontWeight: '600',
-      color: '#1f2937',
-      margin: 0,
-    },
-    searchBox: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      padding: '0.5rem 1rem',
-      background: '#f9fafb',
-      border: '1px solid #e5e7eb',
-      borderRadius: '8px',
-      width: '200px',
-    },
-    searchInput: {
-      border: 'none',
-      outline: 'none',
-      fontSize: '0.875rem',
-      color: '#1f2937',
-      background: 'transparent',
-      width: '100%',
-    },
-    table: {
-      width: '100%',
-      borderCollapse: 'collapse',
-    },
-    th: {
-      textAlign: 'left',
-      padding: '0.875rem 0.5rem',
-      fontSize: '0.8rem',
-      fontWeight: '500',
-      color: '#6b7280',
-      borderBottom: '1px solid #f3f4f6',
-    },
-    td: {
-      padding: '1rem 0.5rem',
-      fontSize: '0.875rem',
-      color: '#1f2937',
-      borderBottom: '1px solid #f3f4f6',
-    },
-    employeeCell: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.75rem',
-    },
-    avatar: (color) => ({
-      width: '40px',
-      height: '40px',
-      borderRadius: '50%',
-      background: color,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      color: '#ffffff',
-      fontWeight: '600',
-      fontSize: '0.8rem',
-    }),
-    employeeInfo: {
-      display: 'flex',
-      flexDirection: 'column',
-    },
-    employeeName: {
-      fontWeight: '500',
-      color: '#1f2937',
-    },
-    employeeEmail: {
-      fontSize: '0.8rem',
-      color: '#9ca3af',
-    },
-    approveBtn: {
-      padding: '0.5rem 1rem',
-      background: '#8b5cf6',
-      border: 'none',
-      borderRadius: '6px',
-      fontSize: '0.8rem',
-      fontWeight: '500',
-      color: '#ffffff',
-      cursor: 'pointer',
-    },
-    rejectBtn: {
-      width: '32px',
-      height: '32px',
-      borderRadius: '6px',
-      border: '1px solid #e5e7eb',
-      background: '#ffffff',
-      cursor: 'pointer',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      fontSize: '1rem',
-      color: '#9ca3af',
-    },
-    actionsCell: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-    },
-    yAxisLabels: {
-      position: 'absolute',
-      left: 0,
-      top: 0,
-      height: '100%',
-      display: 'flex',
-      flexDirection: 'column',
-      justifyContent: 'space-between',
-      fontSize: '0.75rem',
-      color: '#9ca3af',
-    },
-    xAxisLabels: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      paddingLeft: '2.5rem',
-      fontSize: '0.75rem',
-      color: '#9ca3af',
-      marginTop: '0.5rem',
-    },
+  const statusStyle = (status) => {
+    if (status === 'approved') return { background: '#d1fae5', color: '#065f46' };
+    if (status === 'rejected') return { background: '#fee2e2', color: '#991b1b' };
+    return { background: '#fef3c7', color: '#92400e' };
+  };
+
+  const getActionButtons = (row) => {
+    const actions = [];
+
+    if (row.status !== 'approved') {
+      actions.push({
+        key: 'approved',
+        label: 'Approve',
+        background: '#22c55e',
+        shadow: '0 2px 4px rgba(34,197,94,0.3)',
+      });
+    }
+
+    if (row.status !== 'rejected') {
+      actions.push({
+        key: 'rejected',
+        label: 'Reject',
+        background: '#ef4444',
+        shadow: '0 2px 4px rgba(239,68,68,0.3)',
+      });
+    }
+
+    return actions;
+  };
+
+  const formatDate = (value) => {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '-' : date.toLocaleDateString();
   };
 
   return (
     <Layout>
-      <div style={styles.container}>
-        {/* Header */}
-        <div style={styles.header}>
-          <div style={styles.welcomeSection}>
-            <h1 style={styles.welcomeText}>
-              Welcome back, <span style={styles.welcomeName}>Aryan!</span>
-            </h1>
-            <p style={styles.breadcrumb}>
-              <span>Home</span>
-              <span>/</span>
-              <span>Dashboard</span>
-              <span>/</span>
-              <span style={styles.breadcrumbActive}>Leaves</span>
-            </p>
-          </div>
-          <div style={styles.headerActions}>
-            <button style={styles.iconButton}>🔍</button>
-            <button style={styles.iconButton}>📅</button>
-            <button style={styles.attendanceBtn}>
-              <span>📋</span> Attendance
-            </button>
-            <button style={styles.addEmployeeBtn}>
-              <span>+</span> Add Employee
-            </button>
-          </div>
+      <div style={{ padding: '2rem', background: '#f8fafc', minHeight: '100vh', fontFamily: 'Inter, system-ui, sans-serif' }}>
+        <div style={{ marginBottom: '2rem' }}>
+          <h1 style={{ margin: 0, fontSize: '1.75rem', fontWeight: 800, color: '#111827' }}>
+            Leave Management
+          </h1>
+          <p style={{ margin: '0.35rem 0 0', color: '#6b7280', fontSize: '0.95rem' }}>
+            Review, approve, reject, and update employee leave requests. Employees will see the latest status from the API.
+          </p>
         </div>
 
-        {/* Charts Row */}
-        <div style={styles.chartsRow}>
-          {/* Leave Chart */}
-          <div style={styles.chartCard}>
-            <div style={styles.chartHeader}>
-              <h3 style={styles.chartTitle}>Employee Leave Each Months</h3>
-              <div style={styles.chartLegend}>
-                <div style={styles.legendItem}>
-                  <div style={styles.legendDot('#8b5cf6')}></div>
-                  <span>Employee</span>
-                </div>
-                <div style={styles.legendItem}>
-                  <div style={styles.legendDot('#e9d5ff')}></div>
-                  <span>Intern</span>
-                </div>
-                <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}>⋮</button>
-              </div>
+        {error && (
+          <div
+            style={{
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#b91c1c',
+              padding: '0.85rem 1.25rem',
+              borderRadius: '10px',
+              marginBottom: '1.5rem',
+              fontWeight: 500,
+              fontSize: '0.9rem',
+            }}
+          >
+            {error}
+          </div>
+        )}
+
+        <div
+          style={{
+            background: '#ffffff',
+            borderRadius: '20px',
+            boxShadow: '0 4px 24px -4px rgba(0,0,0,0.08)',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              padding: '1.25rem 1.5rem',
+              borderBottom: '1px solid #f3f4f6',
+              gap: '1rem',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div>
+              <span style={{ fontWeight: 700, fontSize: '1rem', color: '#111827' }}>
+                Employee Leave Requests
+              </span>
+              {!loading && (
+                <span
+                  style={{
+                    marginLeft: '0.75rem',
+                    background: '#ede9fe',
+                    color: '#7c3aed',
+                    padding: '0.15rem 0.6rem',
+                    borderRadius: '999px',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {filteredRows.length} request{filteredRows.length !== 1 ? 's' : ''}
+                </span>
+              )}
             </div>
-            <div style={{ position: 'relative', height: '200px', paddingLeft: '2.5rem' }}>
-              <div style={styles.yAxisLabels}>
-                <span>100%</span>
-                <span>70%</span>
-                <span>40%</span>
-                <span>25%</span>
-                <span>0%</span>
-              </div>
-              <svg width="100%" height="180" viewBox="0 0 600 180" preserveAspectRatio="none">
-                <defs>
-                  <linearGradient id="leaveGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.3" />
-                    <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.05" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d={generateAreaPath(chartData, 'employee', 100, 580, 170)}
-                  fill="url(#leaveGradient)"
-                />
-                <path
-                  d={generateLinePath(chartData, 'employee', 100, 580, 170)}
-                  fill="none"
-                  stroke="#8b5cf6"
-                  strokeWidth="2"
-                />
-                {/* Highlight point */}
-                <circle cx={`${(8 / 11) * 580}`} cy={`${170 - (75 / 100) * 170}`} r="6" fill="#ffffff" stroke="#8b5cf6" strokeWidth="2" />
-              </svg>
-            </div>
-            <div style={styles.xAxisLabels}>
-              {chartData.map((d, i) => (
-                <span key={i}>{d.month}</span>
-              ))}
-            </div>
+            <input
+              type="text"
+              placeholder="Search employee, type or status..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={{
+                padding: '0.5rem 1rem',
+                border: '1px solid #e5e7eb',
+                borderRadius: '10px',
+                fontSize: '0.875rem',
+                outline: 'none',
+                width: '260px',
+                background: '#f9fafb',
+              }}
+            />
           </div>
 
-          {/* Leave Tracker */}
-          <div style={styles.trackerCard}>
-            <div style={styles.trackerHeader}>
-              <h3 style={styles.trackerTitle}>Employee Leave Tracker</h3>
-              <button style={styles.todayBtn}>Today 📅</button>
+          {loading ? (
+            <div style={{ padding: '4rem', textAlign: 'center', color: '#9ca3af' }}>
+              Loading leave requests...
             </div>
-            <div style={{ position: 'relative' }}>
-              <div style={styles.barChartContainer}>
-                {leaveTrackerData.map((data, index) => {
-                  const total = data.paid + data.sick + data.casual;
-                  const maxHeight = 120;
-                  const scale = maxHeight / 60;
-                  return (
-                    <div key={index} style={{ ...styles.stackedBar, position: 'relative' }}>
-                      {index === 3 && (
-                        <div style={styles.barTooltip}>$20,192</div>
-                      )}
-                      <div style={styles.barStack}>
-                        <div style={styles.barSegment(data.paid * scale, '#8b5cf6')}></div>
-                        <div style={styles.barSegment(data.sick * scale, '#fbbf24')}></div>
-                        <div style={styles.barSegment(data.casual * scale, '#22d3d8')}></div>
-                      </div>
-                      <span style={styles.barLabel}>{data.month}</span>
-                    </div>
-                  );
-                })}
-              </div>
-              <div style={styles.legendRow}>
-                <div style={styles.legendItem}>
-                  <div style={styles.legendDot('#8b5cf6')}></div>
-                  <span>Paid Leave</span>
-                </div>
-                <div style={styles.legendItem}>
-                  <div style={styles.legendDot('#fbbf24')}></div>
-                  <span>Sick Leave</span>
-                </div>
-                <div style={styles.legendItem}>
-                  <div style={styles.legendDot('#22d3d8')}></div>
-                  <span>Casual Leave</span>
-                </div>
-              </div>
+          ) : filteredRows.length === 0 ? (
+            <div style={{ padding: '4rem', textAlign: 'center', color: '#9ca3af' }}>
+              No employee leave requests found.
             </div>
-          </div>
-        </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ background: '#f9fafb' }}>
+                    {['Employee', 'Leave Type', 'Duration', 'Reason', 'Status', 'Actions'].map((col) => (
+                      <th
+                        key={col}
+                        style={{
+                          padding: '0.875rem 1.5rem',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          color: '#6b7280',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {col}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredRows.map((row, idx) => (
+                    <tr
+                      key={row.id}
+                      style={{
+                        borderTop: '1px solid #f3f4f6',
+                        background: idx % 2 === 0 ? '#fff' : '#fafafa',
+                        transition: 'background 0.15s',
+                      }}
+                    >
+                      <td style={{ padding: '1rem 1.5rem' }}>
+                        <div style={{ fontWeight: 700, color: '#111827', fontSize: '0.9rem' }}>{row.name}</div>
+                        <div style={{ color: '#9ca3af', fontSize: '0.78rem', marginTop: '0.1rem' }}>{row.email}</div>
+                      </td>
 
-        {/* Employees Table */}
-        <div style={styles.tableCard}>
-          <div style={styles.tableHeader}>
-            <h3 style={styles.tableTitle}>Employees Attendaces</h3>
-            <div style={styles.searchBox}>
-              <span style={{ color: '#9ca3af' }}>🔍</span>
-              <input
-                type="text"
-                placeholder="Search here"
-                style={styles.searchInput}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
+                      <td style={{ padding: '1rem 1.5rem' }}>
+                        <span
+                          style={{
+                            background: '#eff6ff',
+                            color: '#1d4ed8',
+                            padding: '0.25rem 0.75rem',
+                            borderRadius: '999px',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            textTransform: 'capitalize',
+                          }}
+                        >
+                          {row.leaveType}
+                        </span>
+                      </td>
+
+                      <td style={{ padding: '1rem 1.5rem', fontSize: '0.875rem', color: '#374151', whiteSpace: 'nowrap' }}>
+                        {formatDate(row.startDate)} to {formatDate(row.endDate)}
+                      </td>
+
+                      <td style={{ padding: '1rem 1.5rem', fontSize: '0.875rem', color: '#6b7280', maxWidth: '220px' }}>
+                        <span title={row.reason} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {row.reason}
+                        </span>
+                      </td>
+
+                      <td style={{ padding: '1rem 1.5rem' }}>
+                        <span
+                          style={{
+                            ...statusStyle(row.status),
+                            padding: '0.25rem 0.75rem',
+                            borderRadius: '6px',
+                            fontSize: '0.75rem',
+                            fontWeight: 800,
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          {row.status}
+                        </span>
+                      </td>
+
+                      <td style={{ padding: '1rem 1.5rem' }}>
+                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          {getActionButtons(row).map((action) => (
+                            <button
+                              key={action.key}
+                              onClick={() => updateStatus(row.id, action.key)}
+                              disabled={actionLoading}
+                              style={{
+                                background: action.background,
+                                color: '#fff',
+                                border: 'none',
+                                padding: '0.4rem 0.85rem',
+                                borderRadius: '8px',
+                                fontSize: '0.8rem',
+                                fontWeight: 700,
+                                cursor: actionLoading ? 'not-allowed' : 'pointer',
+                                boxShadow: action.shadow,
+                                opacity: actionLoading ? 0.7 : 1,
+                              }}
+                            >
+                              {action.label}
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
-          <table style={styles.table}>
-            <thead>
-              <tr>
-                <th style={styles.th}><input type="checkbox" /></th>
-                <th style={styles.th}>Full Name & Email</th>
-                <th style={styles.th}>Department</th>
-                <th style={styles.th}>Leave Type</th>
-                <th style={styles.th}>Start Date</th>
-                <th style={styles.th}>End Date</th>
-                <th style={styles.th}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredEmployees.map((employee) => (
-                <tr key={employee.id} className="table-row">
-                  <td style={styles.td}><input type="checkbox" /></td>
-                  <td style={styles.td}>
-                    <div style={styles.employeeCell}>
-                      <div style={styles.avatar(getAvatarColor(employee.name))}>
-                        {employee.avatar}
-                      </div>
-                      <div style={styles.employeeInfo}>
-                        <span style={styles.employeeName}>{employee.name}</span>
-                        <span style={styles.employeeEmail}>{employee.email}</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td style={styles.td}>{employee.department}</td>
-                  <td style={styles.td}>{employee.leaveType}</td>
-                  <td style={styles.td}>{employee.startDate}</td>
-                  <td style={styles.td}>{employee.endDate}</td>
-                  <td style={styles.td}>
-                    <div style={styles.actionsCell}>
-                      <button style={styles.approveBtn}>Approve</button>
-                      <button style={styles.rejectBtn}>×</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          )}
         </div>
       </div>
-
-      <style>
-        {`
-          .table-row:hover {
-            background: #fafafa;
-          }
-          button:hover {
-            opacity: 0.9;
-          }
-        `}
-      </style>
     </Layout>
   );
 };

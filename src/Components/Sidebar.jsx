@@ -1,5 +1,6 @@
 import { useNavigate, useLocation } from 'react-router-dom';
 import logo from '../assets/logo.png';
+import { authStorage } from '../lib/authStorage';
 
 // Simple SVG Icon component
 const Icon = ({ name, isActive }) => {
@@ -49,7 +50,7 @@ const Icon = ({ name, isActive }) => {
         <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
       </svg>
     ),
-    documents: (
+    chat: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
         <polyline points="14 2 14 8 20 8" />
@@ -72,11 +73,36 @@ const Icon = ({ name, isActive }) => {
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
       </svg>
     ),
+    applicants: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        <line x1="12" y1="8" x2="12" y2="8" />
+        <line x1="12" y1="12" x2="12" y2="12" />
+      </svg>
+    ),
+    resigned: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="8.5" cy="7" r="4" />
+        <line x1="18" y1="8" x2="23" y2="13" />
+        <line x1="23" y1="8" x2="18" y2="13" />
+      </svg>
+    ),
     help: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="10" />
         <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
         <line x1="12" y1="17" x2="12.01" y2="17" />
+      </svg>
+    ),
+    logout: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <polyline points="16 17 21 12 16 7" />
+        <line x1="21" y1="12" x2="9" y2="12" />
       </svg>
     ),
   };
@@ -95,6 +121,9 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
     { id: 'calendar', label: 'Calendar', icon: 'calendar', path: '/calendar' },
     { id: 'leaves', label: 'Leaves', icon: 'leaves', path: '/leaves' },
     { id: 'payroll', label: 'Payroll', icon: 'payroll', path: '/payroll' },
+    { id: 'applicants', label: 'Job Applicants', icon: 'applicants', path: '/job-applicants' },
+    { id: 'resigned', label: 'Resigned', icon: 'resigned', path: '/resigned-employees' },
+    { id: 'chat', label: 'Chat', icon: 'chat', path: '/chat' },
 
   ];
 
@@ -104,10 +133,22 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
     { id: 'help', label: 'Help & Support', icon: 'help', path: '/help' },
   ];
 
+  const handleLogout = () => {
+    if (window.confirm('Are you sure you want to logout?')) {
+      authStorage.clear();
+      navigate('/login');
+    }
+  };
+
+  const user = authStorage.getUser() || {};
+  const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'User';
+  const initials = `${(user.firstName || 'U')[0]}${(user.lastName || '')[0]}`.toUpperCase();
+  const roleLabel = user.role ? String(user.role).toUpperCase() : 'Employee';
+
   const styles = {
     sidebar: {
       width: isCollapsed ? '80px' : '260px',
-      minHeight: '100vh',
+      height: '100vh',
       background: '#ffffff',
       borderRight: '1px solid #e5e7eb',
       display: 'flex',
@@ -117,13 +158,16 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
       left: 0,
       top: 0,
       zIndex: 100,
+      overflow: 'hidden',
+      boxSizing: 'border-box',
     },
     header: {
-      padding: '1.25rem',
+      padding: isCollapsed ? '0.6rem 0.55rem' : '0.6rem 0.7rem',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'space-between',
       borderBottom: '1px solid #e5e7eb',
+      flexShrink: 0,
     },
     logoContainer: {
       display: 'flex',
@@ -131,14 +175,14 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
       gap: '0.75rem',
     },
     logo: {
-      width: isCollapsed ? '40px' : '120px',
+      width: isCollapsed ? '28px' : '88px',
       height: 'auto',
       transition: 'width 0.3s ease',
     },
     collapseBtn: {
-      width: '36px',
-      height: '36px',
-      borderRadius: '8px',
+      width: '28px',
+      height: '28px',
+      borderRadius: '6px',
       border: '1px solid #e5e7eb',
       background: '#ffffff',
       cursor: 'pointer',
@@ -146,30 +190,38 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
       flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: '4px',
-      padding: '8px',
+      gap: '2px',
+      padding: '4px',
       transition: 'all 0.2s ease',
       boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
     },
     hamburgerLine: {
-      width: '18px',
+      width: '12px',
       height: '2px',
       background: '#6b7280',
       borderRadius: '2px',
       transition: 'all 0.3s ease',
     },
     menuSection: {
-      padding: '1rem 0.75rem',
+      padding: isCollapsed ? '0.4rem 0.35rem 0.2rem' : '0.4rem 0.4rem 0.2rem',
+      flexShrink: 0,
+    },
+    navBody: {
       flex: 1,
+      minHeight: 0,
+      overflow: 'hidden',
+      display: 'flex',
+      flexDirection: 'column',
+      justifyContent: 'space-between',
     },
     sectionLabel: {
-      fontSize: '0.75rem',
+      fontSize: '0.6rem',
       fontWeight: '600',
       color: '#9ca3af',
       textTransform: 'uppercase',
       letterSpacing: '0.05em',
-      padding: '0 0.75rem',
-      marginBottom: '0.5rem',
+      padding: '0 0.4rem',
+      marginBottom: '0.18rem',
       display: isCollapsed ? 'none' : 'block',
     },
     menuList: {
@@ -178,14 +230,14 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
       padding: 0,
       display: 'flex',
       flexDirection: 'column',
-      gap: '0.25rem',
+      gap: '0.1rem',
     },
     menuItem: (isActive) => ({
       display: 'flex',
       alignItems: 'center',
-      gap: '0.75rem',
-      padding: isCollapsed ? '0.75rem' : '0.75rem 1rem',
-      borderRadius: '10px',
+      gap: isCollapsed ? '0' : '0.4rem',
+      padding: isCollapsed ? '0.42rem' : '0.42rem 0.52rem',
+      borderRadius: '7px',
       cursor: 'pointer',
       transition: 'all 0.2s ease',
       background: isActive ? '#8b5cf6' : 'transparent',
@@ -196,35 +248,38 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      width: '24px',
-      height: '24px',
+      width: '18px',
+      height: '18px',
+      flexShrink: 0,
     },
     menuLabel: {
-      fontSize: '0.925rem',
+      fontSize: '0.72rem',
       fontWeight: '500',
       display: isCollapsed ? 'none' : 'block',
       whiteSpace: 'nowrap',
     },
     userSection: {
-      padding: '1rem 0.75rem',
+      padding: isCollapsed ? '0.15rem 0.35rem 0.3rem' : '0.15rem 0.4rem 0.32rem',
       borderTop: '1px solid #e5e7eb',
+      flexShrink: 0,
     },
     profileSection: {
-      padding: '1rem',
+      padding: isCollapsed ? '0.42rem 0.35rem' : '0.42rem 0.42rem',
       borderTop: '1px solid #e5e7eb',
+      flexShrink: 0,
     },
     profileContainer: {
       display: 'flex',
       alignItems: 'center',
-      gap: '0.75rem',
-      padding: '0.75rem',
-      borderRadius: '10px',
+      gap: '0.4rem',
+      padding: isCollapsed ? '0.28rem' : '0.36rem 0.4rem',
+      borderRadius: '7px',
       cursor: 'pointer',
       transition: 'all 0.2s ease',
     },
     avatar: {
-      width: '40px',
-      height: '40px',
+      width: '26px',
+      height: '26px',
       borderRadius: '50%',
       background: 'linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%)',
       display: 'flex',
@@ -232,20 +287,21 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
       justifyContent: 'center',
       color: '#ffffff',
       fontWeight: '600',
-      fontSize: '1rem',
+      fontSize: '0.7rem',
+      flexShrink: 0,
     },
     profileInfo: {
       display: isCollapsed ? 'none' : 'block',
       flex: 1,
     },
     profileName: {
-      fontSize: '0.925rem',
+      fontSize: '0.7rem',
       fontWeight: '600',
       color: '#1f2937',
       margin: 0,
     },
     profileRole: {
-      fontSize: '0.8rem',
+      fontSize: '0.6rem',
       color: '#9ca3af',
       margin: 0,
     },
@@ -276,6 +332,13 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
           .collapse-btn:hover span {
             background: #8b5cf6 !important;
           }
+          .logout-item:hover {
+            background: #fef2f2 !important;
+            color: #ef4444 !important;
+          }
+          .logout-item:hover svg {
+            stroke: #ef4444 !important;
+          }
         `}
       </style>
 
@@ -295,7 +358,7 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
           }}></span>
           <span style={{
             ...styles.hamburgerLine,
-            width: isCollapsed ? '18px' : '12px',
+            width: isCollapsed ? '12px' : '7px',
           }}></span>
           <span style={{
             ...styles.hamburgerLine,
@@ -304,56 +367,72 @@ const Sidebar = ({ isCollapsed, setIsCollapsed }) => {
         </button>
       </div>
 
-      <div style={styles.menuSection}>
-        <p style={styles.sectionLabel}>Menu</p>
-        <ul style={styles.menuList}>
-          {menuItems.map((item) => {
-            const isActive = location.pathname === item.path;
-            return (
-              <li
-                key={item.id}
-                style={styles.menuItem(isActive)}
-                className={`menu-item ${isActive ? 'active' : ''}`}
-                onClick={() => navigate(item.path)}
-              >
-                <span style={styles.menuIcon}>
-                  <Icon name={item.icon} isActive={isActive} />
-                </span>
-                <span style={styles.menuLabel}>{item.label}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      <div style={styles.navBody} className="sidebar-nav-scroll">
+        <div style={styles.menuSection}>
+          <p style={styles.sectionLabel}>Menu</p>
+          <ul style={styles.menuList}>
+            {menuItems.map((item) => {
+              const isActive = location.pathname === item.path;
+              return (
+                <li
+                  key={item.id}
+                  style={styles.menuItem(isActive)}
+                  className={`menu-item ${isActive ? 'active' : ''}`}
+                  onClick={() => navigate(item.path)}
+                >
+                  <span style={styles.menuIcon}>
+                    <Icon name={item.icon} isActive={isActive} />
+                  </span>
+                  <span style={styles.menuLabel}>{item.label}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
 
-      <div style={styles.userSection}>
-        <p style={styles.sectionLabel}>User</p>
-        <ul style={styles.menuList}>
-          {userMenuItems.map((item) => {
-            const isActive = location.pathname === item.path;
-            return (
-              <li
-                key={item.id}
-                style={styles.menuItem(isActive)}
-                className={`menu-item ${isActive ? 'active' : ''}`}
-                onClick={() => navigate(item.path)}
-              >
-                <span style={styles.menuIcon}>
-                  <Icon name={item.icon} isActive={isActive} />
-                </span>
-                <span style={styles.menuLabel}>{item.label}</span>
-              </li>
-            );
-          })}
-        </ul>
+        <div style={styles.userSection}>
+          <p style={styles.sectionLabel}>User</p>
+          <ul style={styles.menuList}>
+            {userMenuItems.map((item) => {
+              const isActive = location.pathname === item.path;
+              return (
+                <li
+                  key={item.id}
+                  style={styles.menuItem(isActive)}
+                  className={`menu-item ${isActive ? 'active' : ''}`}
+                  onClick={() => navigate(item.path)}
+                >
+                  <span style={styles.menuIcon}>
+                    <Icon name={item.icon} isActive={isActive} />
+                  </span>
+                  <span style={styles.menuLabel}>{item.label}</span>
+                </li>
+              );
+            })}
+            <li
+              style={{
+                ...styles.menuItem(false),
+                color: '#ef4444',
+                marginTop: '0.25rem',
+              }}
+              className="menu-item logout-item"
+              onClick={handleLogout}
+            >
+              <span style={styles.menuIcon}>
+                <Icon name="logout" isActive={false} />
+              </span>
+              <span style={styles.menuLabel}>Logout</span>
+            </li>
+          </ul>
+        </div>
       </div>
 
       <div style={styles.profileSection}>
         <div style={styles.profileContainer} className="profile-container">
-          <div style={styles.avatar}>AR</div>
+          <div style={styles.avatar}>{initials}</div>
           <div style={styles.profileInfo}>
-            <p style={styles.profileName}>Aryan</p>
-            <p style={styles.profileRole}>Software Developer</p>
+            <p style={styles.profileName}>{fullName}</p>
+            <p style={styles.profileRole}>{roleLabel}</p>
           </div>
           <span style={styles.chevron}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

@@ -1,15 +1,18 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { theme } from '../../Components/theme';
 import logo from '../../assets/logo.png';
+import { restService } from '../../services/restService';
+import { authStorage } from '../../lib/authStorage';
 
 const LoginScreen = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(location.state?.error || '');
   const [focusedField, setFocusedField] = useState(null);
 
   const handleSubmit = async (e) => {
@@ -27,13 +30,26 @@ const LoginScreen = () => {
     }
 
     setIsLoading(true);
+    try {
+      const response = await restService.auth.login({ email, password });
+      const userDetails = response.userDetails || response.user || {};
+      const userRole = String(userDetails?.role || '').toLowerCase();
 
-    // Simulate API call
-    setTimeout(() => {
-      setIsLoading(false);
-      // Navigate to dashboard on successful login
+      if (userRole !== 'admin') {
+        authStorage.clear();
+        setError('Only admin can login to the admin dashboard.');
+        return;
+      }
+
+      authStorage.setToken(response.token);
+      authStorage.setUser(userDetails);
       navigate('/dashboard');
-    }, 1500);
+    } catch (requestError) {
+      const message = requestError?.response?.data?.message || 'Invalid email or password';
+      setError(message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const styles = {

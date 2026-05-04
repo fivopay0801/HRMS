@@ -1,755 +1,632 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Layout from '../../Components/Layout';
+import { restService } from '../../services/restService';
+import { authStorage } from '../../lib/authStorage';
 
 const Taxasion = () => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [salaryRecords, setSalaryRecords] = useState([]);
+  const [slips, setSlips] = useState([]);
+  const [taxStructure, setTaxStructure] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
+  const user = authStorage.getUser();
+  const isManager = ['admin', 'hr'].includes(String(user?.role || '').toLowerCase());
 
-  const employees = [
-    { id: 1, name: 'Floyd Miles', email: 'floydmiles@pagedone.io', department: 'Design', period: '3/08/2024 - 4/09/2024', periodType: 'Monthly', endDate: 'Jun. 27, 2024', salary: '$800', salaryType: 'Fix Amount', status: 'In Progress', avatar: 'FM' },
-    { id: 2, name: 'Savannah Nguyen', email: 'savannahng@pagedone.io', department: 'Research', period: '13/08/2024 - 19/08/2024', periodType: 'Weekly', endDate: 'Feb. 23, 2024', salary: '$18.00/hr', salaryType: 'Hourly', status: 'Pending', avatar: 'SN' },
-    { id: 3, name: 'Cameron Williamson', email: 'cameron@pagedone.io', department: 'Development', period: '3/08/2024 - 4/09/2024', periodType: 'Monthly', endDate: 'Oct. 16, 2024', salary: '$800', salaryType: 'Fix Amount', status: 'Completed', avatar: 'CW' },
-    { id: 4, name: 'Darrell Steward', email: 'darrellstew@pagedone.io', department: 'AI & ML', period: '3/08/2024 - 4/09/2024', periodType: 'Monthly', endDate: 'Jul. 14, 2024', salary: '$10.00/hr', salaryType: 'Hourly', status: 'Pending', avatar: 'DS' },
-    { id: 5, name: 'Biren Singh', email: 'birensingh@pagedone.io', department: 'AI & ML', period: '13/08/2024 - 19/08/2024', periodType: 'Weekly', endDate: 'Jul. 04, 2024', salary: '$20.00/hr', salaryType: 'Hourly', status: 'Completed', avatar: 'BS' },
-    { id: 6, name: 'Stive Bran', email: 'Stivebran@pagedone.io', department: 'Design', period: '13/08/2024 - 19/08/2024', periodType: 'Weekly', endDate: 'Jul. 12, 2024', salary: '$800', salaryType: 'Fix Amount', status: 'Completed', avatar: 'LB' },
-  ];
+  const loadPayroll = async () => {
+    if (!user?.id) return;
+    setLoading(true);
+    setError('');
+    try {
+      const [salaryRes, slipsRes] = await Promise.all([
+        restService.payroll.salary(user.id),
+        restService.payroll.slips(),
+      ]);
 
-  const paymentData = {
-    total: 1035,
-    paid: 62,
-    pending: 15,
-    unpaid: 23,
-  };
+      let salaryList = Array.isArray(salaryRes)
+        ? salaryRes
+        : Array.isArray(salaryRes?.data)
+          ? salaryRes.data
+          : salaryRes
+            ? [salaryRes]
+            : [];
 
-  const cashFlowData = [
-    { date: 'Jan 21', revenue: 45, expenses: 30 },
-    { date: 'Jan 22', revenue: 55, expenses: 35 },
-    { date: 'Jan 23', revenue: 50, expenses: 40 },
-    { date: 'Jan 24', revenue: 65, expenses: 45 },
-    { date: 'Jan 25', revenue: 70, expenses: 50 },
-  ];
+      // Deduplicate by email (case-insensitive), keeping first occurrence
+      const seenEmails = new Set();
+      salaryList = salaryList.filter((record) => {
+        const email = String(record?.email || '').toLowerCase();
+        if (!email || seenEmails.has(email)) return false;
+        seenEmails.add(email);
+        return true;
+      });
 
-  const salaryTrackerData = [
-    { day: 'Mon', value: 55 },
-    { day: 'Tue', value: 45 },
-    { day: 'Wed', value: 60 },
-    { day: 'Thu', value: 50 },
-    { day: 'Fri', value: 85 },
-    { day: 'Sat', value: 70 },
-    { day: 'Sun', value: 40 },
-  ];
+      const slipList = Array.isArray(slipsRes)
+        ? slipsRes
+        : Array.isArray(slipsRes?.data)
+          ? slipsRes.data
+          : [];
 
-  const getStatusColor = (status) => {
-    switch (status) {
-      case 'Completed': return '#22c55e';
-      case 'Pending': return '#f59e0b';
-      case 'In Progress': return '#8b5cf6';
-      default: return '#6b7280';
+      setSalaryRecords(salaryList);
+      setSlips(slipList);
+
+      const taxRes = await restService.tax.structure();
+      setTaxStructure(taxRes || null);
+    } catch (_error) {
+      setError('Unable to load payroll data');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const getAvatarColor = (name) => {
-    const colors = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899'];
-    return colors[name.charCodeAt(0) % colors.length];
+  useEffect(() => {
+    loadPayroll();
+  }, [user?.id]);
+
+  const generatePayroll = async () => {
+    setActionLoading(true);
+    setError('');
+    try {
+      await restService.payroll.generate();
+      await loadPayroll();
+    } catch (_error) {
+      setError('Unable to trigger payroll generation');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
-  const filteredEmployees = employees.filter(emp =>
-    emp.name.toLowerCase().includes(searchQuery.toLowerCase())
+  const formatCurrency = (amount, currency = 'USD') => {
+    const numericAmount = Number(amount || 0);
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: 0,
+    }).format(numericAmount);
+  };
+
+  const formatDate = (value) => {
+    if (!value) return '-';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? '-'
+      : date.toLocaleDateString('en-US', {
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+        });
+  };
+
+  const getStatusStyles = (status) => {
+    const normalized = String(status || '').toLowerCase();
+    if (normalized === 'active') {
+      return { background: '#dcfce7', color: '#166534' };
+    }
+    if (normalized === 'inactive') {
+      return { background: '#fee2e2', color: '#991b1b' };
+    }
+    return { background: '#e5e7eb', color: '#374151' };
+  };
+
+  const payrollRows = useMemo(
+    () =>
+      salaryRecords
+        .map((record) => {
+          const employeeName = [record?.user?.firstName, record?.user?.lastName].filter(Boolean).join(' ').trim();
+          return {
+            ...record,
+            employeeName: employeeName || 'Unknown Employee',
+            email: record?.user?.email || '-',
+            role: record?.user?.designation || record?.user?.role || '-',
+            department: record?.user?.department || '-',
+            status: record?.user?.status || '-',
+            currency: record?.currency || 'USD',
+          };
+        })
+        .filter((record) => {
+          const query = searchQuery.toLowerCase();
+          if (!query) return true;
+          return (
+            record.employeeName.toLowerCase().includes(query) ||
+            String(record.email).toLowerCase().includes(query) ||
+            String(record.role).toLowerCase().includes(query) ||
+            String(record.department).toLowerCase().includes(query) ||
+            String(record.status).toLowerCase().includes(query)
+          );
+        }),
+    [salaryRecords, searchQuery]
   );
 
-  // Generate line path for cash flow
-  const generateLinePath = (data, key, maxValue, width, height, offsetX = 0) => {
-    const points = data.map((d, i) => {
-      const x = offsetX + (i / (data.length - 1)) * (width - offsetX * 2);
-      const y = height - (d[key] / maxValue) * height;
-      return `${x},${y}`;
-    });
-    return `M${points.join(' L')}`;
-  };
+  const currentUserPayroll = useMemo(() => {
+    return payrollRows.find((record) => record.userId === user?.id) || payrollRows[0] || null;
+  }, [payrollRows, user?.id]);
+
+  const payrollSummary = useMemo(() => {
+    return salaryRecords.reduce(
+      (acc, record) => {
+        acc.totalEmployees += 1;
+        acc.totalGross += Number(record?.grossSalary || 0);
+        acc.totalNet += Number(record?.netSalary || 0);
+        acc.totalDeductions += Number(record?.deductions || 0);
+        return acc;
+      },
+      { totalEmployees: 0, totalGross: 0, totalNet: 0, totalDeductions: 0 }
+    );
+  }, [salaryRecords]);
+
+  const summaryCards = [
+    {
+      label: 'Employees',
+      value: payrollSummary.totalEmployees,
+      note: 'Active payroll records',
+      accent: '#1d4ed8',
+      background: 'linear-gradient(135deg, #dbeafe 0%, #eff6ff 100%)',
+    },
+    {
+      label: 'Gross Payroll',
+      value: formatCurrency(payrollSummary.totalGross),
+      note: 'Before deductions',
+      accent: '#047857',
+      background: 'linear-gradient(135deg, #d1fae5 0%, #ecfdf5 100%)',
+    },
+    {
+      label: 'Net Payroll',
+      value: formatCurrency(payrollSummary.totalNet),
+      note: 'Take-home total',
+      accent: '#7c3aed',
+      background: 'linear-gradient(135deg, #ede9fe 0%, #f5f3ff 100%)',
+    },
+    {
+      label: 'Payroll Slips',
+      value: slips.length,
+      note: 'Available documents',
+      accent: '#b45309',
+      background: 'linear-gradient(135deg, #fef3c7 0%, #fffbeb 100%)',
+    },
+  ];
 
   const styles = {
-    container: {
+    page: {
       padding: '1.5rem',
       background: '#f8fafc',
       minHeight: '100vh',
     },
-    header: {
+    hero: {
+      background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
+      borderRadius: '24px',
+      padding: '1.5rem',
+      color: '#ffffff',
       display: 'flex',
       justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: '1.5rem',
+      gap: '1rem',
       flexWrap: 'wrap',
-      gap: '1rem',
+      marginBottom: '1.25rem',
+      boxShadow: '0 20px 45px rgba(15, 23, 42, 0.18)',
     },
-    welcomeSection: {
-      display: 'flex',
-      flexDirection: 'column',
-    },
-    welcomeText: {
-      fontSize: '1.5rem',
-      fontWeight: '600',
-      color: '#1f2937',
+    heroTitle: {
       margin: 0,
+      fontSize: '1.8rem',
+      fontWeight: 700,
     },
-    welcomeName: {
-      color: '#8b5cf6',
+    heroText: {
+      margin: '0.5rem 0 0 0',
+      color: 'rgba(255,255,255,0.78)',
+      maxWidth: '560px',
+      lineHeight: 1.6,
     },
-    breadcrumb: {
-      fontSize: '0.875rem',
-      color: '#9ca3af',
-      margin: '0.25rem 0 0 0',
+    heroMeta: {
       display: 'flex',
-      gap: '0.5rem',
-    },
-    breadcrumbActive: {
-      color: '#8b5cf6',
-    },
-    headerActions: {
-      display: 'flex',
-      alignItems: 'center',
       gap: '0.75rem',
-    },
-    iconButton: {
-      width: '40px',
-      height: '40px',
-      borderRadius: '10px',
-      border: '1px solid #e5e7eb',
-      background: '#ffffff',
-      display: 'flex',
+      flexWrap: 'wrap',
       alignItems: 'center',
-      justifyContent: 'center',
-      cursor: 'pointer',
-      fontSize: '1rem',
     },
-    attendanceBtn: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      padding: '0.625rem 1rem',
-      background: '#ffffff',
-      border: '1px solid #e5e7eb',
-      borderRadius: '10px',
-      cursor: 'pointer',
-      fontSize: '0.875rem',
-      fontWeight: '500',
-      color: '#1f2937',
+    heroChip: {
+      padding: '0.6rem 0.9rem',
+      background: 'rgba(255,255,255,0.12)',
+      border: '1px solid rgba(255,255,255,0.12)',
+      borderRadius: '999px',
+      fontSize: '0.85rem',
+      color: '#e2e8f0',
     },
-    addEmployeeBtn: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      padding: '0.625rem 1.25rem',
-      background: '#8b5cf6',
+    actionButton: {
+      alignSelf: 'center',
       border: 'none',
-      borderRadius: '10px',
+      background: '#f8fafc',
+      color: '#0f172a',
+      borderRadius: '12px',
+      padding: '0.9rem 1.2rem',
+      fontWeight: 700,
       cursor: 'pointer',
-      fontSize: '0.875rem',
-      fontWeight: '600',
-      color: '#ffffff',
+      minWidth: '170px',
     },
-    chartsRow: {
+    error: {
+      margin: '0 0 1rem 0',
+      color: '#b91c1c',
+      background: '#fee2e2',
+      border: '1px solid #fecaca',
+      borderRadius: '12px',
+      padding: '0.9rem 1rem',
+    },
+    summaryGrid: {
       display: 'grid',
-      gridTemplateColumns: '1fr 1fr 1fr',
+      gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
       gap: '1rem',
-      marginBottom: '1.5rem',
+      marginBottom: '1rem',
+    },
+    summaryCard: (card) => ({
+      background: card.background,
+      borderRadius: '18px',
+      padding: '1.1rem',
+      border: '1px solid rgba(255,255,255,0.45)',
+    }),
+    summaryLabel: {
+      margin: 0,
+      fontSize: '0.85rem',
+      color: '#475569',
+      fontWeight: 600,
+    },
+    summaryValue: (accent) => ({
+      margin: '0.45rem 0 0.3rem 0',
+      fontSize: '1.7rem',
+      fontWeight: 700,
+      color: accent,
+    }),
+    summaryNote: {
+      margin: 0,
+      color: '#64748b',
+      fontSize: '0.85rem',
+    },
+    contentGrid: {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+      gap: '1rem',
+      alignItems: 'start',
+      marginBottom: '1rem',
     },
     card: {
       background: '#ffffff',
-      borderRadius: '16px',
-      padding: '1.5rem',
-      border: '1px solid #f3f4f6',
+      border: '1px solid #e2e8f0',
+      borderRadius: '20px',
+      boxShadow: '0 12px 30px rgba(15, 23, 42, 0.05)',
     },
-    cardHeader: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: '1rem',
+    section: {
+      padding: '1.2rem',
     },
-    cardTitle: {
-      fontSize: '1rem',
-      fontWeight: '600',
-      color: '#1f2937',
+    sectionTitle: {
       margin: 0,
+      color: '#0f172a',
+      fontSize: '1.05rem',
+      fontWeight: 700,
     },
-    todayBtn: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      padding: '0.375rem 0.75rem',
-      background: '#f3f4f6',
-      border: 'none',
-      borderRadius: '8px',
-      fontSize: '0.8rem',
-      color: '#6b7280',
-      cursor: 'pointer',
+    sectionSubtitle: {
+      margin: '0.35rem 0 0 0',
+      color: '#64748b',
+      fontSize: '0.9rem',
     },
-    donutContainer: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '1.5rem',
+    featuredHeader: {
+      padding: '1.2rem',
+      borderBottom: '1px solid #e2e8f0',
+      background: 'linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)',
     },
-    donutChart: {
-      position: 'relative',
-      width: '140px',
-      height: '140px',
+    spotlight: {
+      margin: '1rem 1.2rem 0 1.2rem',
+      borderRadius: '18px',
+      padding: '1rem',
+      background: 'linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%)',
+      border: '1px solid #dbeafe',
     },
-    donutCenter: {
-      position: 'absolute',
-      top: '50%',
-      left: '50%',
-      transform: 'translate(-50%, -50%)',
-      textAlign: 'center',
+    spotlightName: {
+      margin: 0,
+      color: '#0f172a',
+      fontSize: '1.2rem',
+      fontWeight: 700,
     },
-    donutValue: {
-      fontSize: '1.5rem',
-      fontWeight: '700',
-      color: '#1f2937',
-      display: 'block',
+    spotlightMeta: {
+      margin: '0.3rem 0 0 0',
+      color: '#475569',
+      lineHeight: 1.6,
     },
-    donutLabel: {
-      fontSize: '0.7rem',
-      color: '#6b7280',
-    },
-    donutLegend: {
-      display: 'flex',
-      flexDirection: 'column',
+    metricGrid: {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
       gap: '0.75rem',
+      padding: '1.2rem',
     },
-    legendItem: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
+    metricCard: {
+      borderRadius: '14px',
+      background: '#f8fafc',
+      border: '1px solid #e2e8f0',
+      padding: '0.9rem',
     },
-    legendDot: (color) => ({
-      width: '10px',
-      height: '10px',
-      borderRadius: '50%',
-      background: color,
-    }),
-    legendText: {
+    metricLabel: {
+      margin: 0,
+      color: '#64748b',
       fontSize: '0.8rem',
-      color: '#6b7280',
+      fontWeight: 600,
     },
-    legendValue: {
-      fontWeight: '600',
-      color: '#1f2937',
-    },
-    optimizeNote: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      padding: '0.75rem',
-      background: '#f0fdf4',
-      borderRadius: '8px',
-      marginTop: '1rem',
-    },
-    noteIcon: {
-      color: '#22c55e',
+    metricValue: {
+      margin: '0.35rem 0 0 0',
+      color: '#0f172a',
       fontSize: '1rem',
+      fontWeight: 700,
     },
-    noteText: {
-      fontSize: '0.8rem',
-      color: '#1f2937',
-    },
-    noteSubtext: {
-      fontSize: '0.75rem',
-      color: '#6b7280',
-    },
-    cashFlowChart: {
-      height: '120px',
-      position: 'relative',
+    taxList: {
+      display: 'grid',
+      gap: '0.7rem',
       marginTop: '1rem',
     },
-    comparisonLabel: {
-      fontSize: '0.875rem',
-      color: '#6b7280',
-      marginBottom: '0.5rem',
-    },
-    comparisonLegend: {
+    taxRow: {
       display: 'flex',
-      alignItems: 'center',
+      justifyContent: 'space-between',
       gap: '1rem',
-      marginBottom: '0.5rem',
+      paddingBottom: '0.65rem',
+      borderBottom: '1px solid #f1f5f9',
+      color: '#334155',
+      fontSize: '0.9rem',
     },
-    salaryCard: {
-      background: '#ffffff',
-      borderRadius: '16px',
-      padding: '1.5rem',
-      border: '1px solid #f3f4f6',
-    },
-    barChart: {
-      display: 'flex',
-      alignItems: 'flex-end',
-      justifyContent: 'space-between',
-      height: '100px',
-      gap: '0.5rem',
-      position: 'relative',
-    },
-    barWrapper: {
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      gap: '0.5rem',
-      flex: 1,
-    },
-    bar: (height, isHighlighted) => ({
-      width: '24px',
-      height: `${height}%`,
-      background: isHighlighted ? '#8b5cf6' : '#fbbf24',
-      borderRadius: '4px 4px 0 0',
-      position: 'relative',
-    }),
-    barLabel: {
-      fontSize: '0.7rem',
-      color: '#9ca3af',
-    },
-    barTooltip: {
-      position: 'absolute',
-      top: '-25px',
-      left: '50%',
-      transform: 'translateX(-50%)',
-      background: '#1f2937',
-      color: '#ffffff',
-      padding: '0.2rem 0.4rem',
-      borderRadius: '4px',
-      fontSize: '0.65rem',
-      whiteSpace: 'nowrap',
-    },
-    yAxisLabels: {
-      position: 'absolute',
-      right: 0,
-      top: 0,
-      height: '100%',
-      display: 'flex',
-      flexDirection: 'column',
-      justifyContent: 'space-between',
-      fontSize: '0.65rem',
-      color: '#9ca3af',
-    },
-    totalAmount: {
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginTop: '1rem',
-      paddingTop: '1rem',
-      borderTop: '1px solid #f3f4f6',
-    },
-    amountLabel: {
-      fontSize: '0.8rem',
-      color: '#6b7280',
-    },
-    amountValue: {
-      fontSize: '1.25rem',
-      fontWeight: '700',
-      color: '#1f2937',
-    },
-    amountLegend: {
-      display: 'flex',
-      gap: '1rem',
+    taxLabel: {
+      color: '#64748b',
+      fontWeight: 600,
     },
     tableCard: {
       background: '#ffffff',
-      borderRadius: '16px',
-      padding: '1.5rem',
-      border: '1px solid #f3f4f6',
+      border: '1px solid #e2e8f0',
+      borderRadius: '20px',
+      boxShadow: '0 12px 30px rgba(15, 23, 42, 0.05)',
+      overflow: 'hidden',
     },
     tableHeader: {
       display: 'flex',
       justifyContent: 'space-between',
+      gap: '1rem',
       alignItems: 'center',
-      marginBottom: '1rem',
-    },
-    tableTitle: {
-      fontSize: '1rem',
-      fontWeight: '600',
-      color: '#1f2937',
-      margin: 0,
-    },
-    searchBox: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '0.5rem',
-      padding: '0.5rem 1rem',
-      background: '#f9fafb',
-      border: '1px solid #e5e7eb',
-      borderRadius: '8px',
-      width: '200px',
+      padding: '1.2rem',
+      borderBottom: '1px solid #e2e8f0',
+      flexWrap: 'wrap',
     },
     searchInput: {
-      border: 'none',
-      outline: 'none',
-      fontSize: '0.875rem',
-      color: '#1f2937',
-      background: 'transparent',
       width: '100%',
+      maxWidth: '320px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '12px',
+      padding: '0.75rem 0.9rem',
+      color: '#0f172a',
+      background: '#ffffff',
+      outline: 'none',
+    },
+    tableWrap: {
+      overflowX: 'auto',
     },
     table: {
       width: '100%',
       borderCollapse: 'collapse',
+      minWidth: '980px',
     },
     th: {
       textAlign: 'left',
-      padding: '0.875rem 0.5rem',
-      fontSize: '0.8rem',
-      fontWeight: '500',
-      color: '#6b7280',
-      borderBottom: '1px solid #f3f4f6',
+      padding: '0.95rem 1rem',
+      background: '#f8fafc',
+      color: '#475569',
+      fontSize: '0.78rem',
+      textTransform: 'uppercase',
+      letterSpacing: '0.05em',
+      borderBottom: '1px solid #e2e8f0',
     },
     td: {
-      padding: '1rem 0.5rem',
-      fontSize: '0.875rem',
-      color: '#1f2937',
-      borderBottom: '1px solid #f3f4f6',
+      padding: '1rem',
+      borderBottom: '1px solid #f1f5f9',
+      color: '#334155',
+      verticalAlign: 'top',
     },
     employeeCell: {
       display: 'flex',
-      alignItems: 'center',
-      gap: '0.75rem',
-    },
-    avatar: (color) => ({
-      width: '40px',
-      height: '40px',
-      borderRadius: '50%',
-      background: color,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      color: '#ffffff',
-      fontWeight: '600',
-      fontSize: '0.8rem',
-    }),
-    employeeInfo: {
-      display: 'flex',
       flexDirection: 'column',
+      gap: '0.2rem',
     },
     employeeName: {
-      fontWeight: '500',
-      color: '#1f2937',
+      margin: 0,
+      color: '#0f172a',
+      fontWeight: 700,
     },
     employeeEmail: {
-      fontSize: '0.8rem',
-      color: '#9ca3af',
+      margin: 0,
+      color: '#64748b',
+      fontSize: '0.85rem',
     },
-    periodInfo: {
-      display: 'flex',
-      flexDirection: 'column',
+    amountPrimary: {
+      color: '#0f172a',
+      fontWeight: 700,
     },
-    periodDate: {
-      fontWeight: '500',
-      color: '#1f2937',
+    amountMuted: {
+      color: '#64748b',
+      fontSize: '0.85rem',
+      marginTop: '0.2rem',
     },
-    periodType: {
-      fontSize: '0.75rem',
-      color: '#9ca3af',
-    },
-    salaryInfo: {
-      display: 'flex',
-      flexDirection: 'column',
-    },
-    salaryValue: {
-      fontWeight: '500',
-      color: '#1f2937',
-    },
-    salaryType: {
-      fontSize: '0.75rem',
-      color: '#9ca3af',
-    },
-    statusBadge: (color) => ({
+    statusBadge: (status) => ({
       display: 'inline-flex',
       alignItems: 'center',
-      gap: '0.35rem',
+      justifyContent: 'center',
+      padding: '0.35rem 0.7rem',
+      borderRadius: '999px',
       fontSize: '0.8rem',
-      fontWeight: '500',
-      color: color,
+      fontWeight: 700,
+      textTransform: 'capitalize',
+      ...getStatusStyles(status),
     }),
-    statusDot: (color) => ({
-      width: '6px',
-      height: '6px',
-      borderRadius: '50%',
-      background: color,
-    }),
+    emptyState: {
+      padding: '2rem 1rem',
+      textAlign: 'center',
+      color: '#64748b',
+    },
   };
-
-  // Calculate donut chart segments
-  const totalPercent = paymentData.paid + paymentData.pending + paymentData.unpaid;
-  const paidAngle = (paymentData.paid / totalPercent) * 360;
-  const pendingAngle = (paymentData.pending / totalPercent) * 360;
-  const unpaidAngle = (paymentData.unpaid / totalPercent) * 360;
 
   return (
     <Layout>
-      <div style={styles.container}>
-        {/* Header */}
-        <div style={styles.header}>
-          <div style={styles.welcomeSection}>
-            <h1 style={styles.welcomeText}>
-              Welcome back, <span style={styles.welcomeName}>Aryan!</span>
-            </h1>
-            <p style={styles.breadcrumb}>
-              <span>Home</span>
-              <span>/</span>
-              <span>Dashboard</span>
-              <span>/</span>
-              <span style={styles.breadcrumbActive}>Payroll</span>
+      <div style={styles.page}>
+        <div style={styles.hero}>
+          <div>
+            <h1 style={styles.heroTitle}>Payroll Management</h1>
+            <p style={styles.heroText}>
+              Track employee compensation, review live payroll totals, and keep salary records in a clean HRMS structure.
             </p>
+            <div style={styles.heroMeta}>
+              <span style={styles.heroChip}>{payrollSummary.totalEmployees} employees</span>
+              <span style={styles.heroChip}>{slips.length} payslips</span>
+              <span style={styles.heroChip}>Updated {formatDate(currentUserPayroll?.updatedAt)}</span>
+            </div>
           </div>
-          <div style={styles.headerActions}>
-            <button style={styles.iconButton}>🔍</button>
-            <button style={styles.iconButton}>📅</button>
-            <button style={styles.attendanceBtn}>
-              <span>📋</span> Attendance
+          {isManager && (
+            <button onClick={generatePayroll} disabled={actionLoading} style={styles.actionButton}>
+              {actionLoading ? 'Generating...' : 'Generate Payroll'}
             </button>
-            <button style={styles.addEmployeeBtn}>
-              <span>+</span> Add Employee
-            </button>
-          </div>
+          )}
         </div>
 
-        {/* Charts Row */}
-        <div style={styles.chartsRow}>
-          {/* Payment Status */}
+        {loading && <p>Loading payroll...</p>}
+        {error && <p style={styles.error}>{error}</p>}
+
+        <div style={styles.summaryGrid}>
+          {summaryCards.map((card) => (
+            <div key={card.label} style={styles.summaryCard(card)}>
+              <p style={styles.summaryLabel}>{card.label}</p>
+              <p style={styles.summaryValue(card.accent)}>{card.value}</p>
+              <p style={styles.summaryNote}>{card.note}</p>
+            </div>
+          ))}
+        </div>
+
+        <div style={styles.contentGrid}>
           <div style={styles.card}>
-            <div style={styles.cardHeader}>
-              <h3 style={styles.cardTitle}>Payment Status</h3>
-              <button style={styles.todayBtn}>Today 📅</button>
+            <div style={styles.featuredHeader}>
+              <h3 style={styles.sectionTitle}>{isManager ? 'Featured Record' : 'My Salary Overview'}</h3>
+              <p style={styles.sectionSubtitle}>Key salary components for the highlighted employee record.</p>
             </div>
-            <div style={styles.donutContainer}>
-              <div style={styles.donutChart}>
-                <svg width="140" height="140" viewBox="0 0 140 140">
-                  <circle cx="70" cy="70" r="50" fill="none" stroke="#f3f4f6" strokeWidth="20" />
-                  <circle
-                    cx="70"
-                    cy="70"
-                    r="50"
-                    fill="none"
-                    stroke="#8b5cf6"
-                    strokeWidth="20"
-                    strokeDasharray={`${(paymentData.paid / 100) * 314} 314`}
-                    strokeLinecap="round"
-                    transform="rotate(-90 70 70)"
-                  />
-                  <circle
-                    cx="70"
-                    cy="70"
-                    r="50"
-                    fill="none"
-                    stroke="#f59e0b"
-                    strokeWidth="20"
-                    strokeDasharray={`${(paymentData.pending / 100) * 314} 314`}
-                    strokeDashoffset={`${-(paymentData.paid / 100) * 314}`}
-                    transform="rotate(-90 70 70)"
-                  />
-                  <circle
-                    cx="70"
-                    cy="70"
-                    r="50"
-                    fill="none"
-                    stroke="#fbbf24"
-                    strokeWidth="20"
-                    strokeDasharray={`${(paymentData.unpaid / 100) * 314} 314`}
-                    strokeDashoffset={`${-((paymentData.paid + paymentData.pending) / 100) * 314}`}
-                    transform="rotate(-90 70 70)"
-                  />
-                </svg>
-                <div style={styles.donutCenter}>
-                  <span style={styles.donutValue}>{paymentData.total}+</span>
-                  <span style={styles.donutLabel}>Total Employees</span>
-                </div>
-              </div>
-              <div style={styles.donutLegend}>
-                <div style={styles.legendItem}>
-                  <div style={styles.legendDot('#8b5cf6')}></div>
-                  <span style={styles.legendText}><span style={styles.legendValue}>{paymentData.paid}%</span> Successfully Paid</span>
-                </div>
-                <div style={styles.legendItem}>
-                  <div style={styles.legendDot('#f59e0b')}></div>
-                  <span style={styles.legendText}><span style={styles.legendValue}>{paymentData.pending}%</span> Pending</span>
-                </div>
-                <div style={styles.legendItem}>
-                  <div style={styles.legendDot('#fbbf24')}></div>
-                  <span style={styles.legendText}><span style={styles.legendValue}>{paymentData.unpaid}%</span> Unpaid</span>
-                </div>
-              </div>
+
+            <div style={styles.spotlight}>
+              <p style={styles.spotlightName}>{currentUserPayroll?.employeeName || user?.firstName || 'No Employee Selected'}</p>
+              <p style={styles.spotlightMeta}>
+                {currentUserPayroll?.role || '-'} • {currentUserPayroll?.department || '-'}
+              </p>
+              <p style={styles.spotlightMeta}>{currentUserPayroll?.email || user?.email || '-'}</p>
             </div>
-            <div style={styles.optimizeNote}>
-              <span style={styles.noteIcon}>↑</span>
-              <div>
-                <p style={{ ...styles.noteText, margin: 0 }}>+12% from last month</p>
-                <p style={{ ...styles.noteSubtext, margin: 0 }}>Optimize again to get best score</p>
+
+            <div style={styles.metricGrid}>
+              <div style={styles.metricCard}>
+                <p style={styles.metricLabel}>Basic Salary</p>
+                <p style={styles.metricValue}>{formatCurrency(currentUserPayroll?.basicSalary, currentUserPayroll?.currency)}</p>
+              </div>
+              <div style={styles.metricCard}>
+                <p style={styles.metricLabel}>Allowances</p>
+                <p style={styles.metricValue}>{formatCurrency(currentUserPayroll?.allowances, currentUserPayroll?.currency)}</p>
+              </div>
+              <div style={styles.metricCard}>
+                <p style={styles.metricLabel}>Deductions</p>
+                <p style={styles.metricValue}>{formatCurrency(currentUserPayroll?.deductions, currentUserPayroll?.currency)}</p>
+              </div>
+              <div style={styles.metricCard}>
+                <p style={styles.metricLabel}>Net Salary</p>
+                <p style={styles.metricValue}>{formatCurrency(currentUserPayroll?.netSalary, currentUserPayroll?.currency)}</p>
               </div>
             </div>
           </div>
 
-          {/* Company Cash Flow */}
           <div style={styles.card}>
-            <div style={styles.cardHeader}>
-              <h3 style={styles.cardTitle}>Company Cash Flow</h3>
-              <button style={styles.todayBtn}>Today 📅</button>
-            </div>
-            <p style={styles.comparisonLabel}>Comparison</p>
-            <div style={styles.comparisonLegend}>
-              <div style={styles.legendItem}>
-                <div style={styles.legendDot('#22c55e')}></div>
-                <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Revenue</span>
-              </div>
-              <div style={styles.legendItem}>
-                <div style={styles.legendDot('#ef4444')}></div>
-                <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Expenses</span>
-              </div>
-            </div>
-            <div style={styles.cashFlowChart}>
-              <svg width="100%" height="100" viewBox="0 0 250 100" preserveAspectRatio="none">
-                <path
-                  d={generateLinePath(cashFlowData, 'revenue', 80, 250, 90, 10)}
-                  fill="none"
-                  stroke="#22c55e"
-                  strokeWidth="2"
-                />
-                <path
-                  d={generateLinePath(cashFlowData, 'expenses', 80, 250, 90, 10)}
-                  fill="none"
-                  stroke="#ef4444"
-                  strokeWidth="2"
-                  strokeDasharray="5,5"
-                />
-              </svg>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: '#9ca3af', marginTop: '0.5rem' }}>
-                {cashFlowData.map((d, i) => (
-                  <span key={i}>{d.date}</span>
-                ))}
-              </div>
-              <div style={{ position: 'absolute', left: 0, top: 0, height: '100px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', fontSize: '0.65rem', color: '#9ca3af' }}>
-                <span>80k</span>
-                <span>60k</span>
-                <span>40k</span>
-                <span>20k</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Employee Salary Tracker */}
-          <div style={styles.salaryCard}>
-            <div style={styles.cardHeader}>
-              <h3 style={styles.cardTitle}>Employee Salary Tracker</h3>
-              <button style={styles.todayBtn}>Today 📅</button>
-            </div>
-            <div style={{ position: 'relative', paddingRight: '2rem' }}>
-              <div style={styles.barChart}>
-                {salaryTrackerData.map((data, index) => (
-                  <div key={index} style={styles.barWrapper}>
-                    <div style={styles.bar(data.value, index === 4)}>
-                      {index === 4 && (
-                        <div style={styles.barTooltip}>Avg</div>
-                      )}
-                    </div>
-                    <span style={styles.barLabel}>{data.day}</span>
+            <div style={styles.section}>
+              <h3 style={styles.sectionTitle}>Tax Structure</h3>
+              <p style={styles.sectionSubtitle}>Current tax configuration surfaced in a readable business format.</p>
+              {taxStructure ? (
+                <div style={styles.taxList}>
+                  <div style={styles.taxRow}>
+                    <span style={styles.taxLabel}>Name</span>
+                    <span>{taxStructure?.name || taxStructure?.title || '-'}</span>
                   </div>
-                ))}
-              </div>
-              <div style={styles.yAxisLabels}>
-                <span>0.8K</span>
-                <span>0.6K</span>
-                <span>0.4K</span>
-                <span>0.2K</span>
-              </div>
-            </div>
-            <div style={styles.totalAmount}>
-              <div>
-                <p style={{ ...styles.amountLabel, margin: 0 }}>Total Amount</p>
-                <p style={{ ...styles.amountValue, margin: 0 }}>$9823.00</p>
-              </div>
-              <div style={styles.amountLegend}>
-                <div style={styles.legendItem}>
-                  <div style={styles.legendDot('#22c55e')}></div>
-                  <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>Employee</span>
+                  <div style={styles.taxRow}>
+                    <span style={styles.taxLabel}>Type</span>
+                    <span>{taxStructure?.type || '-'}</span>
+                  </div>
+                  <div style={styles.taxRow}>
+                    <span style={styles.taxLabel}>Rate</span>
+                    <span>{taxStructure?.rate != null ? `${taxStructure.rate}%` : '-'}</span>
+                  </div>
+                  <div style={styles.taxRow}>
+                    <span style={styles.taxLabel}>Status</span>
+                    <span>{taxStructure?.status || '-'}</span>
+                  </div>
+                  <div style={{ ...styles.taxRow, borderBottom: 'none', paddingBottom: 0 }}>
+                    <span style={styles.taxLabel}>Description</span>
+                    <span style={{ textAlign: 'right' }}>{taxStructure?.description || '-'}</span>
+                  </div>
                 </div>
-                <div style={styles.legendItem}>
-                  <div style={styles.legendDot('#8b5cf6')}></div>
-                  <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>Freelancer</span>
-                </div>
-              </div>
+              ) : (
+                <p style={{ margin: '1rem 0 0 0', color: '#64748b' }}>No tax structure available.</p>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Employees Table */}
         <div style={styles.tableCard}>
           <div style={styles.tableHeader}>
-            <h3 style={styles.tableTitle}>Employees Payroll</h3>
-            <div style={styles.searchBox}>
-              <span style={{ color: '#9ca3af' }}>🔍</span>
-              <input
-                type="text"
-                placeholder="Search here"
-                style={styles.searchInput}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
+            <div>
+              <h3 style={styles.sectionTitle}>Employee Payroll Directory</h3>
+              <p style={styles.sectionSubtitle}>Structured payroll records for employees, roles, departments, and salary values.</p>
             </div>
+            <input
+              type="text"
+              placeholder="Search employee, role, department"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={styles.searchInput}
+            />
           </div>
-          <table style={styles.table}>
-            <thead>
-              <tr>
-                <th style={styles.th}><input type="checkbox" /></th>
-                <th style={styles.th}>Full Name & Email</th>
-                <th style={styles.th}>Department</th>
-                <th style={styles.th}>Period</th>
-                <th style={styles.th}>End Date</th>
-                <th style={styles.th}>Salary</th>
-                <th style={styles.th}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredEmployees.map((employee) => (
-                <tr key={employee.id} className="table-row">
-                  <td style={styles.td}><input type="checkbox" /></td>
-                  <td style={styles.td}>
-                    <div style={styles.employeeCell}>
-                      <div style={styles.avatar(getAvatarColor(employee.name))}>
-                        {employee.avatar}
-                      </div>
-                      <div style={styles.employeeInfo}>
-                        <span style={styles.employeeName}>{employee.name}</span>
-                        <span style={styles.employeeEmail}>{employee.email}</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td style={styles.td}>{employee.department}</td>
-                  <td style={styles.td}>
-                    <div style={styles.periodInfo}>
-                      <span style={styles.periodDate}>{employee.period}</span>
-                      <span style={styles.periodType}>{employee.periodType}</span>
-                    </div>
-                  </td>
-                  <td style={styles.td}>{employee.endDate}</td>
-                  <td style={styles.td}>
-                    <div style={styles.salaryInfo}>
-                      <span style={styles.salaryValue}>{employee.salary}</span>
-                      <span style={styles.salaryType}>{employee.salaryType}</span>
-                    </div>
-                  </td>
-                  <td style={styles.td}>
-                    <span style={styles.statusBadge(getStatusColor(employee.status))}>
-                      <span style={styles.statusDot(getStatusColor(employee.status))}></span>
-                      {employee.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
 
-      <style>
-        {`
-          .table-row:hover {
-            background: #fafafa;
-          }
-          button:hover {
-            opacity: 0.9;
-          }
-        `}
-      </style>
+          <div style={styles.tableWrap}>
+            <table style={styles.table}>
+              <thead>
+                <tr>
+                  <th style={styles.th}>Employee</th>
+                  <th style={styles.th}>Role</th>
+                  <th style={styles.th}>Department</th>
+                  <th style={styles.th}>Compensation</th>
+                  <th style={styles.th}>Net Salary</th>
+                  <th style={styles.th}>Status</th>
+                  <th style={styles.th}>Updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payrollRows.map((record) => (
+                  <tr key={record.id}>
+                    <td style={styles.td}>
+                      <div style={styles.employeeCell}>
+                        <p style={styles.employeeName}>{record.employeeName}</p>
+                        <p style={styles.employeeEmail}>{record.email}</p>
+                      </div>
+                    </td>
+                    <td style={styles.td}>{record.role}</td>
+                    <td style={styles.td}>{record.department}</td>
+                    <td style={styles.td}>
+                      <div style={styles.amountPrimary}>{formatCurrency(record.grossSalary, record.currency)}</div>
+                      <div style={styles.amountMuted}>
+                        Basic {formatCurrency(record.basicSalary, record.currency)} • Deduction {formatCurrency(record.deductions, record.currency)}
+                      </div>
+                    </td>
+                    <td style={styles.td}>
+                      <div style={styles.amountPrimary}>{formatCurrency(record.netSalary, record.currency)}</div>
+                      <div style={styles.amountMuted}>Allowances {formatCurrency(record.allowances, record.currency)}</div>
+                    </td>
+                    <td style={styles.td}>
+                      <span style={styles.statusBadge(record.status)}>{record.status}</span>
+                    </td>
+                    <td style={styles.td}>{formatDate(record.updatedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {!payrollRows.length && <div style={styles.emptyState}>No payroll records found for the current search.</div>}
+          </div>
+        </div>
+
+      </div>
     </Layout>
   );
 };

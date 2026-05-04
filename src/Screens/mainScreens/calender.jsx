@@ -1,20 +1,19 @@
-import { useState } from 'react';
+/* eslint-disable no-unused-vars */
+import { useEffect, useState } from 'react';
 import Layout from '../../Components/Layout';
+import { restService } from '../../services/restService';
+import { authStorage } from '../../lib/authStorage';
 
 const Calender = () => {
-  const [currentDate, setCurrentDate] = useState(new Date(2024, 0, 10));
+  const [currentDate, setCurrentDate] = useState(new Date());
   const [viewMode, setViewMode] = useState('Week');
+  const [timeFormat, setTimeFormat] = useState('24h');
   const [showModal, setShowModal] = useState(false);
   const [selectedCell, setSelectedCell] = useState(null);
-  const [events, setEvents] = useState([
-    { id: 1, title: 'Conference', day: 1, date: '2024-01-10', startHour: 9, duration: 2, color: '#fef3c7', textColor: '#92400e' },
-    { id: 2, title: 'Kate Feedback', day: 3, date: '2024-01-12', startHour: 8, duration: 1, color: '#dbeafe', textColor: '#1e40af' },
-    { id: 3, title: 'Update Design System', day: 4, date: '2024-01-13', startHour: 9, duration: 2, color: '#dcfce7', textColor: '#166534' },
-    { id: 4, title: 'Meet With Smith', day: 2, date: '2024-01-11', startHour: 10, duration: 2, color: '#dbeafe', textColor: '#1e40af' },
-    { id: 5, title: 'Upload Doc', day: 1, date: '2024-01-10', startHour: 11, duration: 1, color: '#fef3c7', textColor: '#92400e' },
-    { id: 6, title: 'Daily Sync', day: 5, date: '2024-01-14', startHour: 8, duration: 1, color: '#f3e8ff', textColor: '#7c3aed' },
-    { id: 7, title: 'Team Meeting', day: 0, date: '2024-01-15', startHour: 10, duration: 2, color: '#dbeafe', textColor: '#1e40af' },
-  ]);
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const user = authStorage.getUser();
 
   const [newEvent, setNewEvent] = useState({
     title: '',
@@ -34,7 +33,107 @@ const Calender = () => {
     event: { bg: '#dcfce7', text: '#166534' },
   };
 
-  const timeSlots = ['8 am', '9 am', '10 am', '11 am', '12 pm', '1 pm', '2 pm', '3 pm', '4 pm', '5 pm'];
+  const parseDateValue = (value) => {
+    if (!value) return null;
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+
+    if (typeof value === 'string') {
+      const dateOnlyMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (dateOnlyMatch) {
+        const [, year, month, day] = dateOnlyMatch;
+        return new Date(Number(year), Number(month) - 1, Number(day));
+      }
+    }
+
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  };
+
+  const buildEventDateTime = (dateValue, timeValue) => {
+    const [year, month, day] = String(dateValue || '').split('-').map(Number);
+    const [hours, minutes] = String(timeValue || '00:00').split(':').map(Number);
+
+    if (!year || !month || !day) return null;
+
+    return new Date(
+      year,
+      month - 1,
+      day,
+      Number.isNaN(hours) ? 0 : hours,
+      Number.isNaN(minutes) ? 0 : minutes,
+      0,
+      0
+    );
+  };
+
+  const formatLocalDate = (date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const formatHourLabel = (hour) => {
+    const normalizedHour = hour % 24;
+    if (timeFormat === '24h') {
+      return `${String(normalizedHour).padStart(2, '0')}:00`;
+    }
+    const suffix = normalizedHour >= 12 ? 'PM' : 'AM';
+    const displayHour = normalizedHour % 12 || 12;
+    return `${displayHour}:00 ${suffix}`;
+  };
+
+  const getTimeValue = (hour) => `${String(hour).padStart(2, '0')}:00`;
+
+  const getEndTimeValue = (hour) => (hour >= 23 ? '23:59' : getTimeValue(hour + 1));
+
+  const timeSlots = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    label: formatHourLabel(hour),
+  }));
+
+  const loadEvents = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await restService.calendar.events();
+      const normalized = Array.isArray(response)
+        ? response.map((event) => {
+            const eventDate = parseDateValue(event.eventDate) || new Date();
+            const eventEndDate = parseDateValue(event.endDate || event.endTime) || eventDate;
+            const hour = eventDate.getHours();
+            const durationHours = Math.max(
+              1,
+              Math.ceil((eventEndDate.getTime() - eventDate.getTime()) / (1000 * 60 * 60))
+            );
+            const eventType =
+              (event.type && eventColors[event.type] && event.type) ||
+              (event.description && eventColors[event.description] && event.description) ||
+              'meeting';
+            return {
+              ...event,
+              id: event.id,
+              date: formatLocalDate(eventDate),
+              startHour: hour,
+              duration: durationHours,
+              endDate: event.endDate || event.endTime || null,
+              type: eventType,
+              color: eventColors[eventType].bg,
+              textColor: eventColors[eventType].text,
+            };
+          })
+        : [];
+      setEvents(normalized);
+    } catch (_requestError) {
+      setError('Unable to load calendar events');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadEvents();
+  }, []);
 
   // Get week dates based on current date
   const getWeekDates = (date) => {
@@ -51,7 +150,7 @@ const Calender = () => {
       days.push({
         day: dayNames[i],
         date: d.getDate().toString().padStart(2, '0'),
-        fullDate: d.toISOString().split('T')[0],
+        fullDate: formatLocalDate(d),
         dateObj: d,
       });
     }
@@ -73,7 +172,7 @@ const Calender = () => {
       const d = new Date(year, month, -i);
       days.push({
         date: d.getDate(),
-        fullDate: d.toISOString().split('T')[0],
+        fullDate: formatLocalDate(d),
         isCurrentMonth: false,
         dateObj: d,
       });
@@ -84,7 +183,7 @@ const Calender = () => {
       const d = new Date(year, month, i);
       days.push({
         date: i,
-        fullDate: d.toISOString().split('T')[0],
+        fullDate: formatLocalDate(d),
         isCurrentMonth: true,
         dateObj: d,
       });
@@ -96,7 +195,7 @@ const Calender = () => {
       const d = new Date(year, month + 1, i);
       days.push({
         date: i,
-        fullDate: d.toISOString().split('T')[0],
+        fullDate: formatLocalDate(d),
         isCurrentMonth: false,
         dateObj: d,
       });
@@ -118,8 +217,8 @@ const Calender = () => {
     setNewEvent({
       title: '',
       type: 'meeting',
-      startTime: `${hour.toString().padStart(2, '0')}:00`,
-      endTime: `${(hour + 1).toString().padStart(2, '0')}:00`,
+      startTime: getTimeValue(hour),
+      endTime: getEndTimeValue(hour),
       date: fullDate,
     });
     setIsEditMode(false);
@@ -129,13 +228,13 @@ const Calender = () => {
   };
 
   const handleAddEventButton = () => {
-    const todayStr = currentDate.toISOString().split('T')[0];
+    const todayStr = formatLocalDate(currentDate);
     setSelectedCell({ fullDate: todayStr, hour: 9 });
     setNewEvent({
       title: '',
       type: 'meeting',
-      startTime: '09:00',
-      endTime: '10:00',
+      startTime: getTimeValue(9),
+      endTime: getEndTimeValue(9),
       date: todayStr,
     });
     setIsEditMode(false);
@@ -158,8 +257,8 @@ const Calender = () => {
     setNewEvent({
       title: event.title,
       type: eventType,
-      startTime: `${event.startHour.toString().padStart(2, '0')}:00`,
-      endTime: `${(event.startHour + event.duration).toString().padStart(2, '0')}:00`,
+      startTime: getTimeValue(event.startHour),
+      endTime: getEndTimeValue(event.startHour + event.duration - 1),
       date: event.date,
     });
     setIsEditMode(true);
@@ -167,55 +266,52 @@ const Calender = () => {
     setShowModal(true);
   };
 
-  const handleAddEvent = () => {
+  const handleAddEvent = async () => {
     if (!newEvent.title.trim()) return;
 
-    const startHour = parseInt(newEvent.startTime.split(':')[0]);
-    const endHour = parseInt(newEvent.endTime.split(':')[0]);
-    const duration = Math.max(1, endHour - startHour);
-
-    if (isEditMode && editingEvent) {
-      // Update existing event
-      const updatedEvents = events.map(e => {
-        if (e.id === editingEvent.id) {
-          return {
-            ...e,
-            title: newEvent.title,
-            date: newEvent.date,
-            startHour: startHour,
-            duration: duration,
-            color: eventColors[newEvent.type].bg,
-            textColor: eventColors[newEvent.type].text,
-            type: newEvent.type,
-          };
-        }
-        return e;
-      });
-      setEvents(updatedEvents);
-    } else {
-      // Add new event
-      const event = {
-        id: Date.now(),
+    try {
+      setError('');
+      const eventDate = buildEventDateTime(newEvent.date, newEvent.startTime);
+      const eventEndDate = buildEventDateTime(newEvent.date, newEvent.endTime);
+      if (!eventDate) {
+        setError('Invalid event date or time');
+        return;
+      }
+      if (!eventEndDate || eventEndDate <= eventDate) {
+        setError('End time must be after start time');
+        return;
+      }
+      const payload = {
         title: newEvent.title,
-        date: newEvent.date,
-        startHour: startHour,
-        duration: duration,
-        color: eventColors[newEvent.type].bg,
-        textColor: eventColors[newEvent.type].text,
+        description: newEvent.type,
         type: newEvent.type,
+        eventDate: eventDate.toISOString(),
+        endDate: eventEndDate.toISOString(),
       };
-      setEvents([...events, event]);
+      if (isEditMode && editingEvent) {
+        await restService.calendar.updateEvent(editingEvent.id, payload);
+      } else {
+        await restService.calendar.createEvent(payload);
+      }
+      await loadEvents();
+      setShowModal(false);
+      setIsEditMode(false);
+      setEditingEvent(null);
+      setNewEvent({ title: '', type: 'meeting', startTime: getTimeValue(9), endTime: getEndTimeValue(9), date: '' });
+    } catch (_requestError) {
+      setError('Unable to save event');
     }
-
-    setShowModal(false);
-    setIsEditMode(false);
-    setEditingEvent(null);
-    setNewEvent({ title: '', type: 'meeting', startTime: '09:00', endTime: '10:00' });
   };
 
-  const handleDeleteEvent = (eventId, e) => {
+  const handleDeleteEvent = async (eventId, e) => {
     e.stopPropagation();
-    setEvents(events.filter(e => e.id !== eventId));
+    try {
+      setError('');
+      await restService.calendar.deleteEvent(eventId);
+      await loadEvents();
+    } catch (_requestError) {
+      setError('Unable to delete event');
+    }
   };
 
   const getEventsForCell = (fullDate, hour) => {
@@ -259,7 +355,8 @@ const Calender = () => {
   const formatSelectedDate = () => {
     const dateStr = newEvent.date || (selectedCell ? selectedCell.fullDate : '');
     if (!dateStr) return '';
-    const date = new Date(dateStr);
+    const date = parseDateValue(dateStr);
+    if (!date) return '';
     return date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   };
 
@@ -345,13 +442,14 @@ const Calender = () => {
       alignItems: 'center',
       gap: '0.75rem',
       flexWrap: 'wrap',
+      minWidth: 0,
     },
     monthTitle: {
       fontSize: '1.125rem',
       fontWeight: '600',
       color: '#1f2937',
       margin: 0,
-      minWidth: '200px',
+      minWidth: '160px',
     },
     todayBtn: {
       display: 'flex',
@@ -383,8 +481,15 @@ const Calender = () => {
       display: 'flex',
       alignItems: 'center',
       gap: '0.5rem',
+      flexWrap: 'wrap',
     },
     viewModeGroup: {
+      display: 'flex',
+      background: '#f3f4f6',
+      borderRadius: '8px',
+      padding: '0.2rem',
+    },
+    timeFormatGroup: {
       display: 'flex',
       background: '#f3f4f6',
       borderRadius: '8px',
@@ -401,30 +506,53 @@ const Calender = () => {
       cursor: 'pointer',
       boxShadow: isActive ? '0 1px 2px rgba(0,0,0,0.05)' : 'none',
     }),
+    timeFormatBtn: (isActive) => ({
+      padding: '0.4rem 0.7rem',
+      background: isActive ? '#ffffff' : 'transparent',
+      border: 'none',
+      borderRadius: '6px',
+      fontSize: '0.8rem',
+      fontWeight: '600',
+      color: isActive ? '#1f2937' : '#6b7280',
+      cursor: 'pointer',
+      boxShadow: isActive ? '0 1px 2px rgba(0,0,0,0.05)' : 'none',
+      whiteSpace: 'nowrap',
+    }),
     calendarGrid: {
       background: '#ffffff',
-      borderRadius: '12px',
-      border: '1px solid #e5e7eb',
+      borderRadius: '18px',
+      border: '1px solid #dbe3f0',
       overflow: 'auto',
+      boxShadow: '0 18px 40px rgba(15, 23, 42, 0.06)',
+      width: '100%',
     },
     // Week View Styles
     weekGridHeader: {
       display: 'grid',
-      gridTemplateColumns: '60px repeat(7, 1fr)',
-      borderBottom: '1px solid #e5e7eb',
-      minWidth: '700px',
+      gridTemplateColumns: '72px repeat(7, minmax(120px, 1fr))',
+      borderBottom: '1px solid #dbe3f0',
+      minWidth: '912px',
+      position: 'sticky',
+      top: 0,
+      zIndex: 2,
+      background: '#ffffff',
     },
     timezoneCell: {
-      padding: '0.75rem 0.5rem',
-      fontSize: '0.7rem',
-      color: '#6b7280',
-      borderRight: '1px solid #e5e7eb',
-      background: '#fafafa',
+      padding: '0.95rem 0.75rem',
+      fontSize: '0.72rem',
+      color: '#475569',
+      borderRight: '1px solid #e2e8f0',
+      background: '#f8fafc',
+      fontWeight: '600',
+      position: 'sticky',
+      left: 0,
+      zIndex: 3,
     },
     dayHeader: {
-      padding: '0.5rem',
+      padding: '0.85rem 0.5rem',
       textAlign: 'center',
-      borderRight: '1px solid #e5e7eb',
+      borderRight: '1px solid #e2e8f0',
+      background: '#ffffff',
     },
     dayName: {
       fontSize: '0.7rem',
@@ -438,49 +566,57 @@ const Calender = () => {
     },
     weekGridBody: {
       display: 'grid',
-      gridTemplateColumns: '60px repeat(7, 1fr)',
-      minWidth: '700px',
+      gridTemplateColumns: '72px repeat(7, minmax(120px, 1fr))',
+      minWidth: '912px',
     },
     timeCell: {
-      padding: '0.5rem',
-      fontSize: '0.7rem',
-      color: '#9ca3af',
-      borderRight: '1px solid #e5e7eb',
-      borderBottom: '1px solid #f3f4f6',
-      height: '60px',
-      background: '#fafafa',
+      padding: '0.6rem 0.45rem',
+      fontSize: '0.72rem',
+      color: '#64748b',
+      borderRight: '1px solid #e2e8f0',
+      borderBottom: '1px solid #eef2f7',
+      minHeight: '72px',
+      background: '#f8fafc',
+      position: 'sticky',
+      left: 0,
+      zIndex: 1,
+      fontWeight: '600',
     },
     dayCell: {
-      borderRight: '1px solid #e5e7eb',
-      borderBottom: '1px solid #f3f4f6',
-      minHeight: '60px',
-      maxHeight: '80px',
-      position: 'relative',
-      background: '#ffffff',
-      cursor: 'pointer',
-      transition: 'background 0.2s ease',
-      padding: '2px',
-      overflow: 'auto',
-    },
-    // Day View Styles
-    dayGridHeader: {
-      display: 'grid',
-      gridTemplateColumns: '60px 1fr',
-      borderBottom: '1px solid #e5e7eb',
-    },
-    dayGridBody: {
-      display: 'grid',
-      gridTemplateColumns: '60px 1fr',
-    },
-    daySingleCell: {
-      borderBottom: '1px solid #f3f4f6',
-      minHeight: '70px',
+      borderRight: '1px solid #e2e8f0',
+      borderBottom: '1px solid #eef2f7',
+      minHeight: '72px',
       position: 'relative',
       background: '#ffffff',
       cursor: 'pointer',
       transition: 'background 0.2s ease',
       padding: '4px',
-      overflow: 'auto',
+      overflow: 'visible',
+      minWidth: 0,
+    },
+    // Day View Styles
+    dayGridHeader: {
+      display: 'grid',
+      gridTemplateColumns: '72px 1fr',
+      borderBottom: '1px solid #dbe3f0',
+      position: 'sticky',
+      top: 0,
+      zIndex: 2,
+      background: '#ffffff',
+    },
+    dayGridBody: {
+      display: 'grid',
+      gridTemplateColumns: '72px 1fr',
+    },
+    daySingleCell: {
+      borderBottom: '1px solid #eef2f7',
+      minHeight: '72px',
+      position: 'relative',
+      background: '#ffffff',
+      cursor: 'pointer',
+      transition: 'background 0.2s ease',
+      padding: '4px',
+      overflow: 'visible',
     },
     // Month View Styles
     monthGrid: {
@@ -786,7 +922,7 @@ const Calender = () => {
   };
 
   const isToday = (dateStr) => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = formatLocalDate(new Date());
     return dateStr === today;
   };
 
@@ -794,7 +930,7 @@ const Calender = () => {
   const renderWeekView = () => (
     <div style={styles.calendarGrid}>
       <div style={styles.weekGridHeader}>
-        <div style={styles.timezoneCell}>GMT +7</div>
+        <div style={styles.timezoneCell}>{timeFormat === '24h' ? '24h' : '12h'}</div>
         {weekDates.map((d, i) => (
           <div key={i} style={styles.dayHeader}>
             <div style={styles.dayName}>{d.day}</div>
@@ -802,17 +938,17 @@ const Calender = () => {
           </div>
         ))}
       </div>
-      {timeSlots.map((time, timeIndex) => (
-        <div key={timeIndex} style={styles.weekGridBody}>
-          <div style={styles.timeCell}>{time}</div>
+      {timeSlots.map((slot) => (
+        <div key={slot.hour} style={styles.weekGridBody}>
+          <div style={styles.timeCell}>{slot.label}</div>
           {weekDates.map((dateInfo, dayIndex) => {
-            const cellEvents = getEventsForCell(dateInfo.fullDate, 8 + timeIndex);
+            const cellEvents = getEventsForCell(dateInfo.fullDate, slot.hour);
             return (
               <div
                 key={dayIndex}
                 style={styles.dayCell}
                 className="day-cell"
-                onClick={() => handleCellClick(dateInfo, 8 + timeIndex)}
+                onClick={() => handleCellClick(dateInfo, slot.hour)}
               >
 {cellEvents.map((event) => (
                       <div
@@ -822,7 +958,7 @@ const Calender = () => {
                         title="Click to edit"
                       >
                         <div style={styles.eventTitle}>{event.title}</div>
-                        <div style={styles.eventTime}>{`${event.startHour}:00`}</div>
+                        <div style={styles.eventTime}>{formatHourLabel(event.startHour)}</div>
                         <div style={styles.eventActions}>
                           <button style={{...styles.eventBtn, ...styles.eventBtnEdit}} onClick={(e) => handleEditEvent(event, e)} title="Edit">
                             ✏
@@ -844,25 +980,25 @@ const Calender = () => {
 
   // Render Day View
   const renderDayView = () => {
-    const todayStr = currentDate.toISOString().split('T')[0];
+    const todayStr = formatLocalDate(currentDate);
     return (
       <div style={styles.calendarGrid}>
         <div style={styles.dayGridHeader}>
-          <div style={styles.timezoneCell}>Time</div>
+          <div style={styles.timezoneCell}>{timeFormat === '24h' ? '24h' : '12h'}</div>
           <div style={{ ...styles.dayHeader, padding: '1rem' }}>
             <div style={styles.dayName}>{currentDate.toLocaleDateString('en-US', { weekday: 'long' })}</div>
             <div style={styles.dayDate}>{currentDate.getDate()}</div>
           </div>
         </div>
-        {timeSlots.map((time, timeIndex) => {
-          const cellEvents = getEventsForCell(todayStr, 8 + timeIndex);
+        {timeSlots.map((slot) => {
+          const cellEvents = getEventsForCell(todayStr, slot.hour);
           return (
-            <div key={timeIndex} style={styles.dayGridBody}>
-              <div style={styles.timeCell}>{time}</div>
+            <div key={slot.hour} style={styles.dayGridBody}>
+              <div style={styles.timeCell}>{slot.label}</div>
               <div
                 style={styles.daySingleCell}
                 className="day-cell"
-                onClick={() => handleCellClick(todayStr, 8 + timeIndex)}
+                onClick={() => handleCellClick(todayStr, slot.hour)}
               >
                 {cellEvents.map((event) => (
                   <div
@@ -872,7 +1008,7 @@ const Calender = () => {
                     title="Click to edit"
                   >
                     <div style={styles.eventTitle}>{event.title}</div>
-                    <div style={styles.eventTime}>{`${event.startHour}:00 - ${event.startHour + event.duration}:00`}</div>
+                    <div style={styles.eventTime}>{`${formatHourLabel(event.startHour)} - ${formatHourLabel((event.startHour + event.duration) % 24)}`}</div>
                     <div style={styles.eventActions}>
                       <button style={{...styles.eventBtn, ...styles.eventBtnEdit}} onClick={(e) => handleEditEvent(event, e)} title="Edit">
                         ✏
@@ -955,7 +1091,7 @@ const Calender = () => {
         <div style={styles.header}>
           <div style={styles.welcomeSection}>
             <h1 style={styles.welcomeText}>
-              Welcome back, <span style={styles.welcomeName}>Aryan!</span>
+              Welcome back, <span style={styles.welcomeName}>{user?.firstName || 'User'}!</span>
             </h1>
             <p style={styles.breadcrumb}>
               <span>Home</span>
@@ -977,6 +1113,8 @@ const Calender = () => {
             </button>
           </div>
         </div>
+        {loading && <p>Loading events...</p>}
+        {error && <p style={{ color: '#ef4444' }}>{error}</p>}
 
         {/* Calendar Header */}
         <div style={styles.calendarHeader}>
@@ -987,6 +1125,14 @@ const Calender = () => {
             <button style={styles.navBtn} onClick={() => navigate(1)}>›</button>
           </div>
           <div style={styles.viewControls}>
+            <div style={styles.timeFormatGroup}>
+              <button style={styles.timeFormatBtn(timeFormat === '12h')} onClick={() => setTimeFormat('12h')}>
+                12h
+              </button>
+              <button style={styles.timeFormatBtn(timeFormat === '24h')} onClick={() => setTimeFormat('24h')}>
+                24h
+              </button>
+            </div>
             <div style={styles.viewModeGroup}>
               <button style={styles.viewModeBtn(viewMode === 'Day')} onClick={() => setViewMode('Day')}>Day</button>
               <button style={styles.viewModeBtn(viewMode === 'Week')} onClick={() => setViewMode('Week')}>Week</button>
@@ -1060,9 +1206,9 @@ const Calender = () => {
                     value={newEvent.startTime}
                     onChange={(e) => setNewEvent({ ...newEvent, startTime: e.target.value })}
                   >
-                    {Array.from({ length: 12 }, (_, i) => i + 8).map((hour) => (
-                      <option key={hour} value={`${hour.toString().padStart(2, '0')}:00`}>
-                        {hour > 12 ? `${hour - 12}:00 PM` : hour === 12 ? '12:00 PM' : `${hour}:00 AM`}
+                    {timeSlots.map((slot) => (
+                      <option key={slot.hour} value={getTimeValue(slot.hour)}>
+                        {slot.label}
                       </option>
                     ))}
                   </select>
@@ -1074,9 +1220,9 @@ const Calender = () => {
                     value={newEvent.endTime}
                     onChange={(e) => setNewEvent({ ...newEvent, endTime: e.target.value })}
                   >
-                    {Array.from({ length: 12 }, (_, i) => i + 9).map((hour) => (
-                      <option key={hour} value={`${hour.toString().padStart(2, '0')}:00`}>
-                        {hour > 12 ? `${hour - 12}:00 PM` : hour === 12 ? '12:00 PM' : `${hour}:00 AM`}
+                    {timeSlots.map((slot) => (
+                      <option key={`${slot.hour}-end`} value={getEndTimeValue(slot.hour)}>
+                        {slot.hour === 23 ? (timeFormat === '24h' ? '23:59' : '11:59 PM') : formatHourLabel(slot.hour + 1)}
                       </option>
                     ))}
                   </select>
