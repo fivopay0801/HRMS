@@ -334,6 +334,9 @@ const EmpAttendence = () => {
           record.avatar ||
           `${(record.firstName || record.user?.firstName || user?.firstName || 'U')[0]}${(record.lastName || record.user?.lastName || user?.lastName || '')[0]}`,
         checkInTime: record.checkIn || record.checkInTime,
+        latitude: record.latitude,
+        longitude: record.longitude,
+        attendance_method: record.attendance_method || record.attendanceMethod,
       })),
     [todayRecords, user]
   );
@@ -1339,6 +1342,8 @@ const EmpAttendence = () => {
                       <th style={styles.th}>Full Name & Email</th>
                       <th style={styles.th}>Department</th>
                       <th style={styles.th}>Attendance Date</th>
+                      <th style={styles.th}>Method</th>
+                      <th style={styles.th}>Location</th>
                       <th style={styles.th}>Status</th>
                       <th style={styles.th}>Actions</th>
                     </tr>
@@ -1360,6 +1365,21 @@ const EmpAttendence = () => {
                       </td>
                       <td style={styles.td}>{employee.department}</td>
                       <td style={styles.td}>{employee.joinDate}</td>
+                      <td style={styles.td}>{employee.attendance_method || 'N/A'}</td>
+                      <td style={styles.td}>
+                        {employee.latitude && employee.longitude ? (
+                          <a
+                            href={`https://www.google.com/maps?q=${employee.latitude},${employee.longitude}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#8b5cf6', textDecoration: 'underline', fontWeight: '500' }}
+                          >
+                            📍 {Number(employee.latitude).toFixed(4)}, {Number(employee.longitude).toFixed(4)}
+                          </a>
+                        ) : (
+                          'N/A'
+                        )}
+                      </td>
                       <td style={styles.td}>
                         <span style={styles.statusBadge(getStatusColor(employee.status))}>
                           <span style={styles.statusDot(getStatusColor(employee.status))}></span>
@@ -1373,7 +1393,7 @@ const EmpAttendence = () => {
                   ))}
                   {!filteredEmployees.length && (
                     <tr>
-                      <td style={styles.td} colSpan="6">
+                      <td style={styles.td} colSpan="8">
                         {filterLoading ? 'Loading attendance records...' : `No attendance records found for ${selectedAttendanceFilter.label.toLowerCase()}.`}
                       </td>
                     </tr>
